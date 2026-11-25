@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Command } from "commander";
 import { Engine, stateExists } from "@mvpb/core";
+import { initWorkspace } from "./init.js";
 
 export const VERSION = "0.0.0";
 
@@ -28,6 +29,17 @@ export function buildProgram(ctx: CliContext = { root: process.cwd(), out: conso
     .description("MVP Builder: turn a requirement into a working MVP")
     .version(VERSION, "-v, --version")
     .exitOverride();
+
+  program
+    .command("init [dir]")
+    .description("Create the workspace (empty folder) and write the Claude Code commands")
+    .action((dir?: string) => {
+      const r = initWorkspace(dir ?? ctx.root);
+      ctx.out(
+        (r.created ? "Workspace created" : "Command files regenerated") +
+          ` in ${r.root}\nOpen this folder in Claude Code, trust it, then run /mvpb:start <prompt or @file>.`,
+      );
+    });
 
   program
     .command("next")

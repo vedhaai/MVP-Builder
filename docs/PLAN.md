@@ -1,6 +1,6 @@
 # MVP Builder — PLAN
 
-Status: APPROVED. M0 done. Next: M1. Source of truth: docs/BUILD_SPEC.md (copy the PDF content there).
+Status: APPROVED. M0, M1 done. Next: M2. Source of truth: docs/BUILD_SPEC.md (copy the PDF content there).
 
 ## Open questions (default assumed)
 | # | Question | Default |

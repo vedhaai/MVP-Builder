@@ -1,0 +1,305 @@
+import { progressPercent } from "./progress.js";
+import { STEPS, type State, type Story, type StepName } from "./schemas.js";
+import { loadState, saveState } from "./state.js";
+import { ActionLog } from "./actions.js";
+import { STEP_DEFS, baseDir, type Role } from "./steps.js";
+
+export const MAX_ATTEMPTS = 3;
+
+export interface Measurement {
+  passed: boolean;
+  detail?: string;
+}
+
+/** Everything the engine needs from the outside world. Fakes implement it in tests. */
+export interface Ports {
+  fileExists(workspaceRelativePath: string): boolean;
+  /** CLI-run checks for a story. The agent's own claims are never used. */
+  measure?(story: Story): Promise<Measurement>;
+  /** Provider and git lookups used by verify. */
+  itemState?(externalId: string): Promise<string | undefined>;
+  branchHead?(repo: string, branch: string): Promise<string | undefined>;
+}
+
+export type NextResult =
+  | {
+      kind: "step";
+      step: StepName;
+      role: Role;
+      description: string;
+      outputs: string[];
+      storyId?: string;
+      wave?: number;
+    }
+  | { kind: "paused"; reason: string }
+  | { kind: "complete" };
+
+export type DoneResult =
+  | { ok: true; next: StepName | "complete" }
+  | { ok: false; reason: string; missing?: string[] };
+
+const SATISFIED = new Set(["merged", "descoped", "removed", "split"]);
+const SETTLED = SATISFIED;
+
+function blockedClosure(state: State): Set<string> {
+  // every story that is blocked, or depends (transitively) on a blocked one
+  const stories = Object.values(state.stories);
+  const bad = new Set(stories.filter((s) => s.status === "blocked").map((s) => s.id));
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const s of stories) {
+      if (bad.has(s.id) || SETTLED.has(s.status)) continue;
+      if (s.dependsOn.some((d) => bad.has(d))) {
+        bad.add(s.id);
+        changed = true;
+      }
+    }
+  }
+  return bad;
+}
+
+export class Engine {
+  constructor(
+    readonly root: string,
+    readonly ports: Ports,
+  ) {}
+
+  get state(): State {
+    return loadState(this.root);
+  }
+
+  get log(): ActionLog {
+    return new ActionLog(this.root);
+  }
+
+  private save(state: State): void {
+    saveState(this.root, state);
+  }
+
+  /** Decide the next step. Hands out a story by marking it in_progress. */
+  next(): NextResult {
+    const state = this.state;
+    if (state.completed) return { kind: "complete" };
+    if (state.step !== "build") {
+      const def = STEP_DEFS[state.step];
+      return {
+        kind: "step",
+        step: state.step,
+        role: def.role,
+        description: def.description,
+        outputs: def.outputs(baseDir(state)),
+      };
+    }
+    return this.nextInBuild(state);
+  }
+
+  private nextInBuild(state: State): NextResult {
+    const stories = Object.values(state.stories);
+    const bad = blockedClosure(state);
+
+    // 1. a wave whose stories are all settled (or excluded as blocked) and not yet reviewed
+    const waves = [...new Set(stories.filter((s) => s.status !== "removed").map((s) => s.wave))].sort(
+      (a, b) => a - b,
+    );
+    for (const w of waves) {
+      if (state.wavesReviewed.includes(w)) continue;
+      const inWave = stories.filter((s) => s.wave === w && s.status !== "removed");
+      if (inWave.length > 0 && inWave.every((s) => SETTLED.has(s.status) || bad.has(s.id))) {
+        const def = STEP_DEFS["wave-review"];
+        return {
+          kind: "step",
+          step: "wave-review",
+          role: def.role,
+          description: def.description,
+          outputs: [`${baseDir(state)}/reviews/review-wave-${w}.json`],
+          wave: w,
+        };
+      }
+    }
+
+    // 2. a story that does not depend on a blocked one, in any wave
+    const ready = stories
+      .filter((s) => s.status === "todo" || s.status === "in_progress")
+      .filter((s) => !bad.has(s.id))
+      .filter((s) => s.dependsOn.every((d) => SATISFIED.has(state.stories[d]?.status ?? "removed")))
+      .sort(
+        (a, b) =>
+          Number(b.status === "in_progress") - Number(a.status === "in_progress") ||
+          a.wave - b.wave ||
+          a.id.localeCompare(b.id),
+      );
+    const pick = ready[0];
+    if (pick) {
+      if (pick.status === "todo") {
+        const next = structuredClone(state);
+        next.stories[pick.id]!.status = "in_progress";
+        delete next.pauseReason;
+        this.save(next);
+      }
+      const def = STEP_DEFS.build;
+      return {
+        kind: "step",
+        step: "build",
+        role: def.role,
+        description: def.description,
+        outputs: [],
+        storyId: pick.id,
+        wave: pick.wave,
+      };
+    }
+
+    // 3. nothing to build: blocked stories hold up final testing
+    const blocked = stories.filter((s) => s.status === "blocked").map((s) => s.id);
+    if (blocked.length > 0 || stories.some((s) => bad.has(s.id))) {
+      const reason = `Blocked stories need a decision: ${blocked.join(", ")}. Use mvpb unblock <id> --note "<guidance>" or mvpb descope <id>.`;
+      const next = structuredClone(state);
+      next.pauseReason = reason;
+      this.save(next);
+      return { kind: "paused", reason };
+    }
+
+    // 4. everything settled and reviewed: move on
+    const next = structuredClone(state);
+    next.step = "final-testing";
+    delete next.pauseReason;
+    this.save(next);
+    return this.next();
+  }
+
+  /** `target` is a step name, a story ID, or "wave-review". */
+  async done(target: string, opts: { wave?: number } = {}): Promise<DoneResult> {
+    const state = this.state;
+
+    if (/^S-\d+$/.test(target)) return this.doneStory(state, target);
+
+    if (target === "wave-review") {
+      const w = opts.wave;
+      if (w === undefined) return { ok: false, reason: "wave-review needs --wave <n>" };
+      const out = `${baseDir(state)}/reviews/review-wave-${w}.json`;
+      if (!this.ports.fileExists(out)) return { ok: false, reason: "Missing output", missing: [out] };
+      const next = structuredClone(state);
+      if (!next.wavesReviewed.includes(w)) next.wavesReviewed.push(w);
+      this.save(next);
+      return { ok: true, next: "build" };
+    }
+
+    if (target !== state.step) {
+      return { ok: false, reason: `Current step is "${state.step}", not "${target}"` };
+    }
+    if (state.step === "build") {
+      return { ok: false, reason: "Build finishes story by story: mvpb done <story-id>" };
+    }
+    const def = STEP_DEFS[state.step];
+    const missing = [
+      ...def.outputs(baseDir(state)).filter((p) => !this.ports.fileExists(p)),
+      ...(def.requires?.(state) ?? []),
+    ];
+    if (missing.length > 0) return { ok: false, reason: "Missing outputs", missing };
+
+    const next = structuredClone(state);
+    if (state.step === "final-review") next.finalReviewPassed = true;
+    if (state.step === "handover") {
+      next.completed = true;
+      this.save(next);
+      return { ok: true, next: "complete" };
+    }
+    const nxt = STEPS[STEPS.indexOf(state.step) + 1]!;
+    // wave-review is only entered from inside build
+    next.step = nxt;
+    this.save(next);
+    return { ok: true, next: nxt };
+  }
+
+  private async doneStory(state: State, id: string): Promise<DoneResult> {
+    const story = state.stories[id];
+    if (!story) return { ok: false, reason: `Unknown story ${id}` };
+    if (state.step !== "build") return { ok: false, reason: "Not in the build phase" };
+    if (story.status !== "in_progress") {
+      return { ok: false, reason: `${id} is ${story.status}, not in progress` };
+    }
+    if (!this.ports.measure) return { ok: false, reason: "No measurement available" };
+
+    const result = await this.ports.measure(story);
+    const next = structuredClone(state);
+    const s = next.stories[id]!;
+    if (result.passed) {
+      s.status = "merged";
+      delete next.pauseReason;
+    } else {
+      s.attempts += 1;
+      s.note = result.detail;
+      if (s.attempts >= MAX_ATTEMPTS) {
+        s.status = "blocked";
+        next.pauseReason = `${id} blocked after ${MAX_ATTEMPTS} failed attempts`;
+      }
+    }
+    this.save(next);
+    return result.passed
+      ? { ok: true, next: "build" }
+      : { ok: false, reason: result.detail ?? "Checks failed" };
+  }
+
+  /** Retry a blocked story with the user's guidance; the attempt counter resets. */
+  unblock(id: string, note: string): void {
+    const state = structuredClone(this.state);
+    const s = state.stories[id];
+    if (!s || s.status !== "blocked") throw new Error(`${id} is not blocked`);
+    s.status = "in_progress";
+    s.attempts = 0;
+    s.note = note;
+    delete state.pauseReason;
+    this.save(state);
+  }
+
+  /** Remove a story from scope. Never deleted; the traceability matrix marks it. */
+  descope(id: string): void {
+    const state = structuredClone(this.state);
+    const s = state.stories[id];
+    if (!s) throw new Error(`Unknown story ${id}`);
+    if (s.status === "merged") throw new Error(`${id} is merged and cannot be descoped`);
+    s.status = "descoped";
+    s.note = "descoped by user";
+    delete state.pauseReason;
+    this.save(state);
+  }
+
+  status() {
+    const state = this.state;
+    const stories = Object.values(state.stories);
+    return {
+      buildId: state.buildId,
+      step: state.step,
+      percent: progressPercent(state),
+      current: stories.filter((s) => s.status === "in_progress").map((s) => s.id),
+      blocked: stories.filter((s) => s.status === "blocked").map((s) => s.id),
+      pauseReason: state.pauseReason,
+      completed: state.completed,
+    };
+  }
+
+  /** Reconcile state against reality. Runs before every `next`. */
+  async verify(): Promise<{ ok: boolean; issues: string[]; repaired: string[] }> {
+    const issues: string[] = [];
+    const repaired: string[] = [];
+    if (this.log.repair()) repaired.push("removed torn line from actions.jsonl");
+
+    const state = this.state;
+    for (const s of Object.values(state.stories)) {
+      if (["removed", "descoped", "split"].includes(s.status)) continue;
+      if (s.externalId && this.ports.itemState) {
+        if ((await this.ports.itemState(s.externalId)) === undefined) {
+          issues.push(`${s.id}: board item ${s.externalId} not found`);
+        }
+      }
+      if (s.branch && s.status === "in_progress" && this.ports.branchHead) {
+        for (const repo of s.repos) {
+          if ((await this.ports.branchHead(repo, s.branch)) === undefined) {
+            issues.push(`${s.id}: branch ${s.branch} missing in ${repo}`);
+          }
+        }
+      }
+    }
+    return { ok: issues.length === 0, issues, repaired };
+  }
+}

@@ -1,0 +1,23 @@
+/* Design tokens. Wave 0 fills these from the product spec's design section; components use only these. */
+:root {
+  --color-bg: #ffffff;
+  --color-surface: #f6f7f9;
+  --color-text: #14171f;
+  --color-muted: #4b5563;
+  --color-primary: #1d4ed8;
+  --color-primary-contrast: #ffffff;
+  --color-danger: #b91c1c;
+  --color-border: #cbd2dc;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-size-base: 1rem;
+  --font-size-lg: 1.5rem;
+
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 1rem;
+  --space-4: 1.5rem;
+  --space-5: 2.5rem;
+
+  --radius: 0.5rem;
+}

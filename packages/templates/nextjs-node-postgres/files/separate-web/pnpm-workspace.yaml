@@ -1,0 +1,3 @@
+# pnpm blocks dependency build scripts unless approved; esbuild (via vitest) is the only one needed.
+allowBuilds:
+  esbuild: true

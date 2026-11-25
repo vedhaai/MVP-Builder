@@ -19,6 +19,8 @@
     "@mvpb/core": "workspace:*",
     "@mvpb/provider-github": "workspace:*",
     "@mvpb/providers-core": "workspace:*",
+    "@mvpb/templates": "workspace:*",
+    "@mvpb/verify": "workspace:*",
     "@napi-rs/keyring": "^2.1.2",
     "commander": "^15.1.0"
   }

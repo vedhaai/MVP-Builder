@@ -1,0 +1,135 @@
+import { describe, expect, test } from "vitest";
+import { renderTemplate, safeTitle, type Layout, type RenderedFile } from "../src/index.js";
+
+const opts = (layout: Layout) => ({ stack: "nextjs-node-postgres", layout, name: "shop", title: "Team Shop", owner: "alice" });
+const paths = (files: RenderedFile[] = []) => files.map((f) => f.path);
+const find = (files: RenderedFile[] = [], p: string) => files.find((f) => f.path === p);
+
+describe("monorepo variant", () => {
+  const out = renderTemplate(opts("monorepo"));
+  const main = out.main!;
+
+  test("one repo with web and api apps, root tooling, CI, compose and mvpb.json", () => {
+    expect(Object.keys(out)).toEqual(["main"]);
+    for (const p of [
+      "package.json", "pnpm-workspace.yaml", "turbo.json", "mvpb.json", "docker-compose.yml", "README.md",
+      ".gitignore", ".github/workflows/ci.yml", "docker/initdb.sql",
+      "apps/api/src/app.ts", "apps/api/migrations/001_init.sql", "apps/api/test/auth.test.ts",
+      "apps/web/src/app/page.tsx", "apps/web/src/styles/tokens.css", "apps/web/e2e/auth.spec.ts",
+      "apps/web/playwright.config.ts", "apps/web/e2e/support.ts", "apps/web/.gitignore",
+    ]) {
+      expect(paths(main), p).toContain(p);
+    }
+  });
+
+  test("the e2e support is a no-op because the real API runs", () => {
+    expect(find(main, "apps/web/e2e/support.ts")!.content).toContain("nothing is mocked");
+    expect(find(main, "apps/web/playwright.config.ts")!.content).toContain("pnpm --dir ../api start");
+  });
+
+  test("mvpb.json declares every command the CLI measures, with report paths", () => {
+    const cfg = JSON.parse(find(main, "mvpb.json")!.content);
+    expect(cfg).toMatchObject({ version: 1, install: expect.any(String), lint: expect.any(String), typecheck: expect.any(String) });
+    expect(cfg.unit.reports.map((r: { path: string }) => r.path)).toEqual([
+      "apps/api/.mvpb-results/unit.json",
+      "apps/web/.mvpb-results/unit.json",
+    ]);
+    expect(cfg.e2e.reports[0].format).toBe("playwright-json");
+  });
+});
+
+describe("separate variant", () => {
+  const out = renderTemplate(opts("separate"));
+
+  test("three repos: spec, web and api, each self-contained", () => {
+    expect(Object.keys(out).sort()).toEqual(["api", "spec", "web"]);
+    expect(paths(out.spec)).toEqual(["README.md"]);
+    expect(paths(out.web)).toContain("package.json");
+    expect(paths(out.web)).toContain("mvpb.json");
+    expect(paths(out.web)).toContain(".github/workflows/ci.yml");
+    expect(paths(out.api)).toContain("migrations/001_init.sql");
+    expect(paths(out.api)).toContain("docker-compose.yml");
+    expect(paths(out.api)).not.toContain("apps/api/src/app.ts");
+  });
+
+  test("web mocks the API in e2e; api has no browser tests", () => {
+    expect(find(out.web, "e2e/support.ts")!.content).toContain("page.route");
+    expect(paths(out.api).some((p) => p.includes("e2e"))).toBe(false);
+  });
+
+  test("code repos link to the spec repo from their README", () => {
+    expect(find(out.web, "README.md")!.content).toContain("https://github.com/alice/shop-spec");
+    expect(find(out.api, "README.md")!.content).toContain("https://github.com/alice/shop-spec");
+    expect(find(out.spec, "README.md")!.content).toContain("https://github.com/alice/shop-web");
+  });
+
+  test("each code repo declares its own mvpb.json commands", () => {
+    expect(JSON.parse(find(out.api, "mvpb.json")!.content).services).toContain("docker compose");
+    expect(JSON.parse(find(out.web, "mvpb.json")!.content).e2e.command).toContain("pnpm e2e");
+  });
+});
+
+describe("reproducible installs", () => {
+  test("every code repo ships a lockfile and approves only esbuild's build script", () => {
+    for (const layout of ["monorepo", "separate"] as const) {
+      for (const [role, files] of Object.entries(renderTemplate(opts(layout)))) {
+        if (role === "spec") continue;
+        expect(paths(files), `${layout}:${role}`).toContain("pnpm-lock.yaml");
+        const ws = find(files, "pnpm-workspace.yaml")!.content;
+        expect(ws).toContain("esbuild: true");
+        expect(ws.match(/: true/g)).toHaveLength(1);
+      }
+    }
+  });
+
+  test("does not pin packages that were published too recently to pass pnpm's release-age gate", () => {
+    const web = JSON.parse(find(renderTemplate(opts("separate")).web, "package.json")!.content);
+    expect(web.devDependencies["@axe-core/playwright"]).toBe("4.14.0");
+  });
+});
+
+describe("rendering rules", () => {
+  test("every placeholder is replaced, in both layouts", () => {
+    for (const layout of ["monorepo", "separate"] as const) {
+      for (const files of Object.values(renderTemplate(opts(layout)))) {
+        for (const f of files) {
+          // the only {{ }} allowed in output would be real code; templates never intend it
+          expect(f.content, `${layout}:${f.path}`).not.toMatch(/\{\{(name|title|owner)\}\}/);
+        }
+      }
+    }
+  });
+
+  test("package names and the app title use the product name", () => {
+    const main = renderTemplate(opts("monorepo")).main!;
+    expect(JSON.parse(find(main, "apps/api/package.json")!.content).name).toBe("@shop/api");
+    expect(find(main, "apps/web/src/app/page.tsx")!.content).toContain("<h1>Team Shop</h1>");
+    expect(find(main, "apps/web/src/app/layout.tsx")!.content).toContain('title: "Team Shop"');
+  });
+
+  test("hostile titles cannot break out of JSX or string literals", () => {
+    const cleaned = safeTitle('A"; process.exit(1); //<script>{x}', "fallback");
+    expect(cleaned).not.toMatch(/["<>{}();/\\`$]/);
+    expect(safeTitle("<>{}\"\\", "fallback")).toBe("fallback");
+    const out = renderTemplate({ ...opts("monorepo"), title: 'x"</h1><script>' });
+    const layout = out.main!.find((f) => f.path === "apps/web/src/app/layout.tsx")!.content;
+    expect(layout).not.toContain("<script>");
+  });
+
+  test("output is deterministic and sorted", () => {
+    const a = renderTemplate(opts("monorepo")).main!;
+    const b = renderTemplate(opts("monorepo")).main!;
+    expect(a).toEqual(b);
+    expect(paths(a)).toEqual([...paths(a)].sort((x, y) => x.localeCompare(y)));
+  });
+
+  test("rejects an unknown stack", () => {
+    expect(() => renderTemplate({ ...opts("monorepo"), stack: "rails" })).toThrow(/Unknown stack/);
+  });
+
+  test("never ships credentials or tokens", () => {
+    for (const files of Object.values(renderTemplate(opts("monorepo")))) {
+      for (const f of files) expect(f.content).not.toMatch(/ghp_|gho_|github_pat_|BEGIN (RSA|PRIVATE)/);
+    }
+  });
+});

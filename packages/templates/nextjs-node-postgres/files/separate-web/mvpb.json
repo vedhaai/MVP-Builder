@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "install": "pnpm install --frozen-lockfile",
+  "lint": "pnpm lint",
+  "typecheck": "pnpm typecheck",
+  "unit": {
+    "command": "pnpm test:json",
+    "reports": [{ "format": "vitest-json", "path": ".mvpb-results/unit.json" }]
+  },
+  "e2e": {
+    "setup": "pnpm exec playwright install chromium",
+    "command": "pnpm build && pnpm e2e",
+    "reports": [{ "format": "playwright-json", "path": ".mvpb-results/e2e.json" }]
+  }
+}

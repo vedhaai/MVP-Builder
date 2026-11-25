@@ -19,7 +19,15 @@ let provider: FakeProvider;
 let cloneCalls: string[][];
 
 /** Clone creates a real local repo whose origin is the (credential-free) clone URL. */
+let pushCalls: { args: string[]; cwd: string; env?: NodeJS.ProcessEnv }[];
 const fakeGit: Services["git"] = async (args, opts): Promise<GitResult> => {
+  if (args[0] === "push") {
+    pushCalls.push({ args, cwd: opts.cwd, ...(opts.env ? { env: opts.env } : {}) });
+    const url = execFileSync("git", ["-C", opts.cwd, "remote", "get-url", "origin"], { encoding: "utf8" }).trim();
+    const [owner, name] = url.replace("https://fake.test/", "").replace(".git", "").split("/");
+    provider.markPushed({ owner: owner!, name: name! });
+    return { code: 0, stdout: "", stderr: "" };
+  }
   if (args[0] === "clone") {
     cloneCalls.push(args);
     execFileSync("git", ["init", "-q", "-b", "main", args[2]!]);
@@ -47,6 +55,7 @@ beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), "mvpb-setup-"));
   lines = [];
   cloneCalls = [];
+  pushCalls = [];
   store = new MemoryTokenStore();
   provider = new FakeProvider();
   process.exitCode = undefined;
@@ -73,7 +82,7 @@ describe("setup", () => {
     expect(all()).toContain("owner = alice");
     await run("setup", "apply");
 
-    expect(await provider.getRepo("alice", "team-task-tracker")).toMatchObject({ empty: true });
+    expect(await provider.getRepo("alice", "team-task-tracker")).toMatchObject({ empty: false }); // scaffold pushed
     expect(existsSync(join(root, "team-task-tracker", ".git"))).toBe(true);
     expect(origin("team-task-tracker")).toBe("https://fake.test/alice/team-task-tracker.git");
     expect(existsSync(join(root, ".git"))).toBe(false); // the workspace is never a repo
@@ -182,6 +191,73 @@ describe("setup", () => {
     await run("setup", "defaults");
     await run("setup", "apply");
     await expect(run("setup", "next")).rejects.toThrow(/Current step: design/);
+  });
+
+
+  test("scaffold: the template is committed once and pushed to main, with openspec files included", async () => {
+    await run("setup", "defaults");
+    await run("setup", "apply");
+    const repo = join(root, "team-task-tracker");
+    for (const f of ["apps/api/src/app.ts", "apps/web/src/app/page.tsx", "mvpb.json", "pnpm-lock.yaml", ".gitignore", ".github/workflows/ci.yml", "openspec/plan.json"]) {
+      expect(existsSync(join(repo, f)), f).toBe(true);
+    }
+    expect(readFileSync(join(repo, "apps/web/src/app/page.tsx"), "utf8")).toContain("<h1>Team Task Tracker</h1>");
+    const log = execFileSync("git", ["-C", repo, "log", "--format=%s"], { encoding: "utf8" }).trim().split("\n");
+    expect(log).toEqual(["chore: scaffold from nextjs-node-postgres template"]);
+    const tracked = execFileSync("git", ["-C", repo, "ls-files"], { encoding: "utf8" });
+    expect(tracked).toContain("openspec/product-spec.json");
+    expect(tracked).not.toContain("node_modules");
+    expect(pushCalls).toHaveLength(1);
+    expect(pushCalls[0]!.args).toEqual(["push", "-u", "origin", "main"]);
+    expect((await provider.getRepo("alice", "team-task-tracker"))?.empty).toBe(false);
+  });
+
+  test("main is protected after the first push, requiring the CI check", async () => {
+    await run("setup", "defaults");
+    await run("setup", "apply");
+    expect(provider.protectedRepos.get("alice/team-task-tracker")).toEqual(["checks"]);
+    expect(loadState(root).setup["ciMode"]).toBe("actions");
+  });
+
+  test("separate layout: every repo is scaffolded; the spec repo needs no status check", async () => {
+    await run("setup", "answer", "platform", "github");
+    await run("setup", "answer", "name", "shop");
+    await run("setup", "answer", "owner", "alice");
+    await run("setup", "answer", "repoMode", "create-new");
+    await run("setup", "answer", "layout", "separate");
+    await run("setup", "defaults");
+    await run("setup", "apply");
+    expect(existsSync(join(root, "shop-api/migrations/001_init.sql"))).toBe(true);
+    expect(existsSync(join(root, "shop-web/e2e/support.ts"))).toBe(true);
+    expect(existsSync(join(root, "shop-spec/openspec/plan.json"))).toBe(true);
+    expect(readFileSync(join(root, "shop-web/README.md"), "utf8")).toContain("https://github.com/alice/shop-spec");
+    expect(pushCalls).toHaveLength(3);
+    expect(provider.protectedRepos.get("alice/shop-spec")).toEqual([]);
+    expect(provider.protectedRepos.get("alice/shop-web")).toEqual(["checks"]);
+    expect(provider.protectedRepos.get("alice/shop-api")).toEqual(["checks"]);
+  });
+
+  test("when the plan cannot protect main, setup says so loudly and records it", async () => {
+    provider = new FakeProvider({ protectionUnavailableForPrivate: true });
+    await run("setup", "defaults");
+    await run("setup", "apply");
+    expect(all()).toContain("WARNING: main in team-task-tracker is NOT protected");
+    expect(all()).toContain("paid plan");
+    expect(loadState(root).setup["protection"]).toMatchObject({ main: { protected: false, method: "none" } });
+    expect(loadState(root).step).toBe("design"); // not a blocker: the user is told and decides
+  });
+
+  test("a crash after scaffolding does not scaffold, push or protect twice", async () => {
+    await run("setup", "defaults");
+    await run("setup", "apply");
+    const state = loadState(root);
+    const { saveState } = await import("@mvpb/core");
+    saveState(root, { ...state, step: "setup", setup: { ...state.setup, openspecDir: undefined } });
+    lines = [];
+    await run("setup", "apply");
+    expect(pushCalls).toHaveLength(1);
+    const log = readFileSync(join(root, ".mvpb/actions.jsonl"), "utf8").trim().split("\n");
+    expect(log.filter((l) => l.includes("scaffold-main"))).toHaveLength(1);
   });
 
   test("the token never appears in output, remotes or the git config of a clone", async () => {

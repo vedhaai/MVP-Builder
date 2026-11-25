@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "services": "docker compose up -d --wait",
+  "env": { "DATABASE_URL": "postgres://postgres:postgres@localhost:5432/app_test" },
+  "install": "pnpm install --frozen-lockfile",
+  "lint": "pnpm lint",
+  "typecheck": "pnpm typecheck",
+  "unit": {
+    "command": "pnpm test:json",
+    "reports": [
+      { "format": "vitest-json", "path": "apps/api/.mvpb-results/unit.json" },
+      { "format": "vitest-json", "path": "apps/web/.mvpb-results/unit.json" }
+    ]
+  },
+  "e2e": {
+    "setup": "pnpm --filter ./apps/web exec playwright install chromium",
+    "command": "pnpm e2e",
+    "reports": [{ "format": "playwright-json", "path": "apps/web/.mvpb-results/e2e.json" }]
+  }
+}

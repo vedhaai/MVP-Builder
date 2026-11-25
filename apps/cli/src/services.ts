@@ -7,6 +7,7 @@ import {
   type FetchLike,
 } from "@mvpb/provider-github";
 import type { Provider, TokenStore } from "@mvpb/providers-core";
+import type { CommandRunner } from "@mvpb/verify";
 import type { GitRunner } from "./push.js";
 import { KeychainTokenStore } from "./secrets.js";
 
@@ -17,6 +18,8 @@ export interface Services {
   fetch?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   git?: GitRunner;
+  /** Runs mvpb.json commands. Defaults to a real shell. */
+  runCommand?: CommandRunner;
   /** Build a provider from a token. */
   providerFor: (token: string) => Provider;
   requestDeviceCode: typeof requestDeviceCode;

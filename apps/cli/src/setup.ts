@@ -20,10 +20,12 @@ import {
   redact,
   runGit,
   type Provider,
+  type ProtectResult,
   type Repo,
   type TokenStore,
 } from "@mvpb/providers-core";
 import { authEnvForRemote, type GitRunner } from "./push.js";
+import { scaffoldRepos, type CiMode } from "./scaffold.js";
 
 export const SETUP_KEYS = ["platform", "name", "owner", "repoMode", "layout", "existingRepos", "stack", "board"] as const;
 
@@ -62,6 +64,7 @@ export interface ApplyResult {
   repos: Partial<Record<RepoRole, { owner: string; name: string; url: string; dir: string }>>;
   board?: { id: string; url: string };
   openspecDir: string;
+  protection: Partial<Record<RepoRole, ProtectResult>>;
 }
 
 /** Create or verify repos, clone each into its own subfolder, create the board, move drafts. */
@@ -87,7 +90,7 @@ export async function applySetup(opts: {
       ? (parseExistingRepos(a.existingRepos ?? "", layout).repos ?? {})
       : repoNames(name, layout);
 
-  const result: ApplyResult = { repos: {}, openspecDir: openspecDirFor(name, layout) };
+  const result: ApplyResult = { repos: {}, openspecDir: openspecDirFor(name, layout), protection: {} };
   const repoObjs: Partial<Record<RepoRole, Repo>> = {};
 
   for (const role of roles) {
@@ -139,8 +142,28 @@ export async function applySetup(opts: {
     mkdirSync(target, { recursive: true });
     cpSync(draft, target, { recursive: true });
   }
+  const productTitle = productNameFrom(root, DRAFT_DIR) === "my-mvp" ? name : productNameFrom(root, DRAFT_DIR);
+  // Scaffold the template into each repo, push main, protect it. Drafts are already in openspec/.
+  const ciMode: CiMode = state.setup["ciMode"] === "mvpb-checks" ? "mvpb-checks" : "actions";
+  result.protection = await scaffoldRepos({
+    root,
+    buildId: state.buildId,
+    provider,
+    store,
+    git,
+    stack: a.stack ?? "nextjs-node-postgres",
+    layout: layout as "monorepo" | "separate",
+    name,
+    title: productTitle,
+    owner,
+    ciMode,
+    repos: Object.fromEntries(Object.entries(result.repos).map(([role, r]) => [role, { name: r.name, dir: r.dir }])),
+  });
+
   engine.updateSetup({
     platform: a.platform,
+    ciMode,
+    protection: result.protection,
     repos: result.repos,
     ...(result.board ? { boardInfo: result.board } : {}),
     openspecDir: result.openspecDir,

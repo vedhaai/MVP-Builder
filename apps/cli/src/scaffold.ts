@@ -1,0 +1,78 @@
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { ActionLog, actionKey, type RepoRole } from "@mvpb/core";
+import { renderTemplate, type Layout } from "@mvpb/templates";
+import type { ProtectResult, Provider, TokenStore } from "@mvpb/providers-core";
+import { pushBranch, type GitRunner } from "./push.js";
+
+export type CiMode = "actions" | "mvpb-checks";
+
+/** The status context branch protection requires, for each way CI can run. */
+export const requiredCheckContext = (mode: CiMode): string => (mode === "actions" ? "checks" : "mvpb/checks");
+
+export interface ScaffoldInput {
+  root: string;
+  buildId: string;
+  provider: Provider;
+  store: TokenStore;
+  git: GitRunner;
+  stack: string;
+  layout: Layout;
+  name: string;
+  title: string;
+  owner: string;
+  ciMode: CiMode;
+  /** role -> repo folder name (relative to the workspace root) */
+  repos: Partial<Record<RepoRole, { name: string; dir: string }>>;
+}
+
+async function commitAll(git: GitRunner, cwd: string, login: string, message: string): Promise<void> {
+  const must = async (args: string[]) => {
+    const r = await git(args, { cwd });
+    if (r.code !== 0) throw new Error(`git ${args[0]} failed: ${r.stderr.trim() || r.stdout.trim()}`);
+    return r;
+  };
+  // the first commit on an empty clone lands on main whatever the local default branch is
+  await must(["symbolic-ref", "HEAD", "refs/heads/main"]);
+  await must(["add", "-A"]);
+  const email = await git(["config", "user.email"], { cwd });
+  const identity = email.stdout.trim()
+    ? []
+    : ["-c", `user.name=${login}`, "-c", `user.email=${login}@users.noreply.github.com`];
+  await must([...identity, "commit", "-m", message]);
+}
+
+/**
+ * Write the template into each repo, make the first commit, push main (the one time the CLI
+ * itself pushes the default branch), then protect it. Idempotent per repo.
+ * Returns the protection outcome per role so the caller can tell the user honestly.
+ */
+export async function scaffoldRepos(i: ScaffoldInput): Promise<Partial<Record<RepoRole, ProtectResult>>> {
+  const rendered = renderTemplate({ stack: i.stack, layout: i.layout, name: i.name, title: i.title, owner: i.owner });
+  const log = new ActionLog(i.root);
+  const login = (await i.provider.currentUser()).login;
+  const out: Partial<Record<RepoRole, ProtectResult>> = {};
+
+  for (const [role, repo] of Object.entries(i.repos) as [RepoRole, { name: string; dir: string }][]) {
+    const files = rendered[role] ?? [];
+    const result = await log.once(actionKey(i.buildId, "setup", `scaffold-${role}`), async () => {
+      const dir = join(i.root, repo.dir);
+      for (const f of files) {
+        const p = join(dir, f.path);
+        // never overwrite what is already there (the openspec files moved in from the drafts)
+        if (existsSync(p)) continue;
+        mkdirSync(dirname(p), { recursive: true });
+        writeFileSync(p, f.content);
+      }
+      await commitAll(i.git, dir, login, `chore: scaffold from ${i.stack} template`);
+      const pushed = await pushBranch({ repoDir: dir, store: i.store, git: i.git, allowDefaultBranch: true });
+      if (!pushed.ok) throw new Error(`Could not push the first commit of ${repo.name}: ${pushed.output}`);
+      // the spec repo has no CI, so it requires no status check
+      const checks = role === "spec" ? [] : [requiredCheckContext(i.ciMode)];
+      const protection = await i.provider.protectMain({ owner: i.owner, name: repo.name }, { requiredChecks: checks });
+      return JSON.stringify(protection);
+    });
+    out[role] = JSON.parse(result) as ProtectResult;
+  }
+  return out;
+}

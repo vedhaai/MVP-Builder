@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { runProviderContract } from "@mvpb/providers-core/contract";
 import { ProviderError } from "@mvpb/providers-core";
-import { DeviceFlowError, GitHubProvider, pollForToken, requestDeviceCode, type FetchLike } from "../src/index.js";
+import { DeviceFlowError, GitHubProvider, parseGitHubRemote, pollForToken, requestDeviceCode, type FetchLike } from "../src/index.js";
 import { FakeGithubApi, type FakeApiOptions } from "./fakeApi.js";
 
 const noSleep = { sleep: async () => {} };
@@ -144,5 +144,15 @@ describe("OAuth device flow", () => {
     await expect(
       pollForToken({ clientId: "c", device: { ...device, expiresIn: 20 }, fetch: r.fetch, sleep: async () => void (t += 6000), now: () => t }),
     ).rejects.toMatchObject({ code: "expired_token" });
+  });
+});
+
+describe("remote parsing", () => {
+  test("reads owner and repo from a credential-free GitHub URL, and nothing else", () => {
+    expect(parseGitHubRemote("https://github.com/alice/shop.git")).toEqual({ owner: "alice", name: "shop" });
+    expect(parseGitHubRemote("https://github.com/acme/my.repo-1")).toEqual({ owner: "acme", name: "my.repo-1" });
+    expect(parseGitHubRemote("https://x-access-token:abc@github.com/a/b.git")).toBeUndefined();
+    expect(parseGitHubRemote("https://gitlab.com/a/b.git")).toBeUndefined();
+    expect(parseGitHubRemote("/tmp/remote.git")).toBeUndefined();
   });
 });

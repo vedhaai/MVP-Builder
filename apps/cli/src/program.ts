@@ -16,7 +16,10 @@ import {
   renderPlanSummary,
   stateExists,
 } from "@mvpb/core";
-import { redact } from "@mvpb/providers-core";
+import { redact, runGit } from "@mvpb/providers-core";
+import { parseGitHubRemote } from "@mvpb/provider-github";
+import { parseMvpbConfig, runChecks, summarize } from "@mvpb/verify";
+import { requiredCheckContext } from "./scaffold.js";
 import { applySetup, answersFrom, gatherFacts, SETUP_KEYS } from "./setup.js";
 import { initWorkspace } from "./init.js";
 import { pushBranch } from "./push.js";
@@ -278,14 +281,84 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       }
       const r = await applySetup({ root: ctx.root, engine, provider, store: s.store, ...(s.git ? { git: s.git } : {}) });
       const done = await engine.done("setup");
+      const unprotected = Object.entries(r.protection)
+        .filter(([, pr]) => !pr.protected)
+        .map(([role, pr]) => `WARNING: main in ${r.repos[role as keyof typeof r.repos]?.name ?? role} is NOT protected (${pr.reason ?? "unknown reason"}). Agents work through PRs by convention only until this is fixed.`);
       const lines = [
         ...Object.entries(r.repos).map(([role, x]) => `${role}: ${x.url} -> ./${x.dir}`),
+        ...unprotected,
         ...(r.board ? [`board: ${r.board.url}`] : []),
         `openspec: ./${r.openspecDir}`,
         done.ok ? `Setup complete. Next: ${done.next}. Run /mvpb:continue.` : `Setup not complete: ${done.reason}`,
       ];
       ctx.out(lines.join("\n"));
       if (!done.ok) process.exitCode = 1;
+    });
+
+  program
+    .command("checks")
+    .description("Run the repo's mvpb.json checks (the verdict is measured here, not reported by the agent)")
+    .option("--repo <dir>", "repo folder (default: current folder)")
+    .option("--post", "post the result as the mvpb/checks status on the current commit")
+    .option("--skip-e2e", "skip the end-to-end tests")
+    .option("--no-services", "do not start local services such as the database")
+    .action(async (o: { repo?: string; post?: boolean; skipE2e?: boolean; services: boolean }) => {
+      const s = svc();
+      const dir = o.repo ? resolve(ctx.root, o.repo) : ctx.root;
+      const file = join(dir, "mvpb.json");
+      if (!existsSync(file)) throw new Error(`No mvpb.json in ${dir}. Run this inside a repo folder.`);
+      const parsedConfig = parseMvpbConfig(readFileSync(file, "utf8"));
+      if (!parsedConfig.config) throw new Error(`mvpb.json is invalid:\n- ${parsedConfig.errors.join("\n- ")}`);
+
+      const git = s.git ?? runGit;
+      let post: { repo: { owner: string; name: string }; sha: string; token: string } | undefined;
+      if (o.post) {
+        const remote = (await git(["remote", "get-url", "origin"], { cwd: dir })).stdout.trim();
+        const repo = parseGitHubRemote(remote);
+        const sha = (await git(["rev-parse", "HEAD"], { cwd: dir })).stdout.trim();
+        const token = await s.store.get("github");
+        if (!repo || !sha) throw new Error("--post needs a GitHub repo with a commit.");
+        if (!token) throw new Error("Not signed in. Run: mvpb login github");
+        post = { repo, sha, token };
+        await s.providerFor(token).postStatus(repo, sha, "pending", "mvpb/checks", "Running checks");
+      }
+
+      const report = await runChecks(parsedConfig.config, {
+        cwd: dir,
+        ...(s.runCommand ? { run: s.runCommand } : {}),
+        withServices: o.services,
+        ...(o.skipE2e ? { skipE2e: true } : {}),
+      });
+      ctx.out(summarize(report));
+      for (const step of report.steps.filter((x) => !x.ok)) ctx.out(`--- ${step.name} output (tail) ---\n${step.outputTail}`);
+      if (post) {
+        const t = report.tests;
+        const desc = report.ok
+          ? `Passed: ${t.unit?.passed ?? 0} unit, ${t.e2e?.passed ?? 0} e2e`
+          : `Failed at ${report.steps.find((x) => !x.ok)?.name ?? "checks"}`;
+        await s.providerFor(post.token).postStatus(post.repo, post.sha, report.ok ? "success" : "failure", "mvpb/checks", desc);
+        ctx.out(`Posted mvpb/checks = ${report.ok ? "success" : "failure"} on ${post.sha.slice(0, 7)}.`);
+      }
+      if (!report.ok) process.exitCode = 1;
+    });
+
+  const ci = program.command("ci").description("How merges are checked: GitHub Actions, or the CLI-posted mvpb/checks status");
+
+  ci.command("status")
+    .description("Show which check branch protection requires")
+    .action(() => {
+      const mode = engineFor(ctx).state.setup["ciMode"] === "mvpb-checks" ? "mvpb-checks" : "actions";
+      ctx.out(`CI mode: ${mode}. Required check: ${requiredCheckContext(mode)}`);
+    });
+
+  ci.command("fallback")
+    .description("Use the CLI-posted mvpb/checks status (for example when Actions minutes run out)")
+    .action(() => {
+      engineFor(ctx).updateSetup({ ciMode: "mvpb-checks" });
+      ctx.out(
+        "CI mode set to mvpb-checks: merges will wait for the mvpb/checks status that `mvpb checks --post` posts.\n" +
+          "Note: branch protection on GitHub still requires the old check until it is updated (not automated yet).",
+      );
     });
 
   program

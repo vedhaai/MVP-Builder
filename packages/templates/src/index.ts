@@ -24,7 +24,7 @@ export interface RenderedFile {
 
 export type RenderedRepos = Partial<Record<RepoRole, RenderedFile[]>>;
 
-export const STACK_IDS = ["nextjs-node-postgres"] as const;
+export const STACK_IDS = ["react-node-postgres"] as const;
 
 const here = dirname(fileURLToPath(import.meta.url));
 // In the repo the stacks sit next to src/dist; in the published bundle they sit in ./templates.

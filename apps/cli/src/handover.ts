@@ -40,7 +40,7 @@ export function buildHandover(root: string, engine: Engine): HandoverFiles {
   const protection = (state.setup["protection"] ?? {}) as Record<string, { protected: boolean; reason?: string }>;
 
   const dirs = Object.fromEntries(Object.entries(repos).map(([role, r]) => [role, r.dir]));
-  const runGuide = localRunGuide({ stack: String(state.setup["stack"] ?? "nextjs-node-postgres"), layout, title, dirs });
+  const runGuide = localRunGuide({ stack: String(state.setup["stack"] ?? "react-node-postgres"), layout, title, dirs });
 
   const merged = stories.filter((s) => s.status === "merged");
   const descoped = stories.filter((s) => s.status === "descoped");

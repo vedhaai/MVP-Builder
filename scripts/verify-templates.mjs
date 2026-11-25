@@ -55,7 +55,7 @@ const work = mkdtempSync(join(tmpdir(), "mvpb-template-"));
 console.log(`Rendering into ${work}\nDatabase: ${databaseUrl.replace(/:[^:@/]*@/, ":***@")}\n`);
 
 if (which === "all" || which === "monorepo") {
-  const repos = renderTemplate({ stack: "nextjs-node-postgres", layout: "monorepo", name: "shop", title: "Team Shop", owner: "alice" });
+  const repos = renderTemplate({ stack: "react-node-postgres", layout: "monorepo", name: "shop", title: "Team Shop", owner: "alice" });
   const dir = join(work, "shop");
   write(dir, repos.main);
   if (common(dir, "monorepo")) {
@@ -65,7 +65,7 @@ if (which === "all" || which === "monorepo") {
 }
 
 if (which === "all" || which === "separate") {
-  const repos = renderTemplate({ stack: "nextjs-node-postgres", layout: "separate", name: "shop", title: "Team Shop", owner: "alice" });
+  const repos = renderTemplate({ stack: "react-node-postgres", layout: "separate", name: "shop", title: "Team Shop", owner: "alice" });
   for (const role of ["api", "web"]) write(join(work, `shop-${role}`), repos[role]);
   const api = join(work, "shop-api");
   if (common(api, "api repo")) {

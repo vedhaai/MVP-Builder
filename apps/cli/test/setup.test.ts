@@ -198,12 +198,12 @@ describe("setup", () => {
     await run("setup", "defaults");
     await run("setup", "apply");
     const repo = join(root, "team-task-tracker");
-    for (const f of ["apps/api/src/app.ts", "apps/web/src/app/page.tsx", "mvpb.json", "pnpm-lock.yaml", ".gitignore", ".github/workflows/ci.yml", "openspec/plan.json"]) {
+    for (const f of ["apps/api/src/app.ts", "apps/web/src/pages/Home.tsx", "mvpb.json", "pnpm-lock.yaml", ".gitignore", ".github/workflows/ci.yml", "openspec/plan.json"]) {
       expect(existsSync(join(repo, f)), f).toBe(true);
     }
-    expect(readFileSync(join(repo, "apps/web/src/app/page.tsx"), "utf8")).toContain("<h1>Team Task Tracker</h1>");
+    expect(readFileSync(join(repo, "apps/web/src/pages/Home.tsx"), "utf8")).toContain("<h1>Team Task Tracker</h1>");
     const log = execFileSync("git", ["-C", repo, "log", "--format=%s"], { encoding: "utf8" }).trim().split("\n");
-    expect(log).toEqual(["chore: scaffold from nextjs-node-postgres template"]);
+    expect(log).toEqual(["chore: scaffold from react-node-postgres template"]);
     const tracked = execFileSync("git", ["-C", repo, "ls-files"], { encoding: "utf8" });
     expect(tracked).toContain("openspec/product-spec.json");
     expect(tracked).not.toContain("node_modules");

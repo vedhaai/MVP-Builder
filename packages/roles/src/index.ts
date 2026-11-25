@@ -36,7 +36,7 @@ Turn the user's requirement (a prompt, or a document they point to) into a struc
 7. Run \`mvpb done plan\`. Stop and tell the user to run \`mvpb approve\` in their own terminal. You cannot approve for them.`,
 
   designer: `# Designer
-Write the design from the approved product spec and plan, into the output folder named by \`mvpb next --json\` (the repo's openspec/ folder). The stack is the template the user chose; design within it (Next.js web, Fastify API, Postgres with plain SQL migrations, email/password sessions already built).
+Write the design from the approved product spec and plan, into the output folder named by \`mvpb next --json\` (the repo's openspec/ folder). The stack is the template the user chose; design within it (React (Vite) web, Fastify API, Postgres with plain SQL migrations, email/password sessions already built).
 Write exactly these files:
 - architecture.md: components, how they talk, auth, deployment shape. Substantial, not a stub.
 - data-model.md: every entity from the product spec as a table with columns, keys, relationships and the migration it needs.

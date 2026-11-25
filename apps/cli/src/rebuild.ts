@@ -217,7 +217,7 @@ export async function rebuildWorkspace(d: {
     owner,
     repoMode: "create-new",
     layout,
-    stack: "nextjs-node-postgres",
+    stack: "react-node-postgres",
     board: boardRef ? "yes" : "no",
     openspecDir,
     repos: repoMap,

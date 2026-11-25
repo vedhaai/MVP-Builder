@@ -14,5 +14,5 @@ await build({
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
 });
 // the template files are read from disk at run time
-cpSync("../../packages/templates/nextjs-node-postgres", "bundle/templates/nextjs-node-postgres", { recursive: true });
+cpSync("../../packages/templates/react-node-postgres", "bundle/templates/react-node-postgres", { recursive: true });
 console.log("bundled");

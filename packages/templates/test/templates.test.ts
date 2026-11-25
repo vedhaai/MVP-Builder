@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { localRunGuide, renderTemplate, safeTitle, type Layout, type RenderedFile } from "../src/index.js";
 
-const opts = (layout: Layout) => ({ stack: "nextjs-node-postgres", layout, name: "shop", title: "Team Shop", owner: "alice" });
+const opts = (layout: Layout) => ({ stack: "react-node-postgres", layout, name: "shop", title: "Team Shop", owner: "alice" });
 const paths = (files: RenderedFile[] = []) => files.map((f) => f.path);
 const find = (files: RenderedFile[] = [], p: string) => files.find((f) => f.path === p);
 
@@ -15,7 +15,7 @@ describe("monorepo variant", () => {
       "package.json", "pnpm-workspace.yaml", "turbo.json", "mvpb.json", "docker-compose.yml", "README.md",
       ".gitignore", ".github/workflows/ci.yml", "docker/initdb.sql",
       "apps/api/src/app.ts", "apps/api/migrations/001_init.sql", "apps/api/test/auth.test.ts",
-      "apps/web/src/app/page.tsx", "apps/web/src/styles/tokens.css", "apps/web/e2e/auth.spec.ts",
+      "apps/web/src/pages/Home.tsx", "apps/web/index.html", "apps/web/vite.config.ts", "apps/web/src/styles/tokens.css", "apps/web/e2e/auth.spec.ts",
       "apps/web/playwright.config.ts", "apps/web/e2e/support.ts", "apps/web/.gitignore",
     ]) {
       expect(paths(main), p).toContain(p);
@@ -103,8 +103,8 @@ describe("rendering rules", () => {
   test("package names and the app title use the product name", () => {
     const main = renderTemplate(opts("monorepo")).main!;
     expect(JSON.parse(find(main, "apps/api/package.json")!.content).name).toBe("@shop/api");
-    expect(find(main, "apps/web/src/app/page.tsx")!.content).toContain("<h1>Team Shop</h1>");
-    expect(find(main, "apps/web/src/app/layout.tsx")!.content).toContain('title: "Team Shop"');
+    expect(find(main, "apps/web/src/pages/Home.tsx")!.content).toContain("<h1>Team Shop</h1>");
+    expect(find(main, "apps/web/index.html")!.content).toContain("<title>Team Shop</title>");
   });
 
   test("hostile titles cannot break out of JSX or string literals", () => {
@@ -112,7 +112,7 @@ describe("rendering rules", () => {
     expect(cleaned).not.toMatch(/["<>{}();/\\`$]/);
     expect(safeTitle("<>{}\"\\", "fallback")).toBe("fallback");
     const out = renderTemplate({ ...opts("monorepo"), title: 'x"</h1><script>' });
-    const layout = out.main!.find((f) => f.path === "apps/web/src/app/layout.tsx")!.content;
+    const layout = out.main!.find((f) => f.path === "apps/web/index.html")!.content;
     expect(layout).not.toContain("<script>");
   });
 
@@ -167,22 +167,27 @@ describe("preview deploy files", () => {
     }
   });
 
-  test("next only builds a standalone server when the Docker image asks for it", () => {
-    const cfg = find(main, "apps/web/next.config.mjs")!.content;
-    expect(cfg).toContain('process.env.NEXT_OUTPUT === "standalone"');
+  test("the web app is a Vite React app that proxies /api, and its image serves static files with nginx", () => {
+    const cfg = find(main, "apps/web/vite.config.ts")!.content;
+    expect(cfg).toContain("/api");
+    expect(cfg).toContain("API_URL");
+    expect(find(main, "apps/web/Dockerfile")!.content).toContain("nginx");
+    expect(find(main, "apps/web/nginx.conf.template")!.content).toContain("proxy_pass ${API_URL}/");
+    expect(paths(main).some((p) => p.includes("next.config"))).toBe(false);
+    expect(find(main, "apps/web/package.json")!.content).not.toContain('"next"');
   });
 });
 
 describe("local run guide", () => {
   test("monorepo guide: start, check, reset, settings", () => {
-    const g = localRunGuide({ stack: "nextjs-node-postgres", layout: "monorepo", title: "Team Shop", dirs: { main: "shop" } });
+    const g = localRunGuide({ stack: "react-node-postgres", layout: "monorepo", title: "Team Shop", dirs: { main: "shop" } });
     for (const needle of ["# Run Team Shop locally", "cd shop", "docker compose up -d --wait", "pnpm db:migrate", "http://localhost:3000", "pnpm e2e", "docker compose down -v", "`DATABASE_URL`"]) {
       expect(g).toContain(needle);
     }
   });
 
   test("separate guide: API first, then web, each in its folder", () => {
-    const g = localRunGuide({ stack: "nextjs-node-postgres", layout: "separate", title: "Team Shop", dirs: { api: "shop-api", web: "shop-web", spec: "shop-spec" } });
+    const g = localRunGuide({ stack: "react-node-postgres", layout: "separate", title: "Team Shop", dirs: { api: "shop-api", web: "shop-web", spec: "shop-spec" } });
     expect(g).toContain("cd shop-api");
     expect(g).toContain("cd shop-web");
     expect(g.indexOf("Start the API")).toBeLessThan(g.indexOf("Start the web app"));

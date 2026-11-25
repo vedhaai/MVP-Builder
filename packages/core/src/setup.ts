@@ -4,7 +4,7 @@
  * what is offered, and what the default is.
  */
 
-export const STACKS = [{ id: "nextjs-node-postgres", label: "Next.js + Node API + Postgres" }] as const;
+export const STACKS = [{ id: "react-node-postgres", label: "React + Node API + Postgres" }] as const;
 
 export type SetupKey = "platform" | "name" | "owner" | "repoMode" | "layout" | "existingRepos" | "stack" | "board";
 export type SetupAnswers = Partial<Record<SetupKey, string>>;

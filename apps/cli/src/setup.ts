@@ -151,7 +151,7 @@ export async function applySetup(opts: {
     provider,
     store,
     git,
-    stack: a.stack ?? "nextjs-node-postgres",
+    stack: a.stack ?? "react-node-postgres",
     layout: layout as "monorepo" | "separate",
     name,
     title: productTitle,

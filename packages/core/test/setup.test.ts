@@ -43,7 +43,7 @@ describe("setup questions", () => {
       owner: "alice",
       repoMode: "create-new",
       layout: "monorepo",
-      stack: "nextjs-node-postgres",
+      stack: "react-node-postgres",
       board: "yes",
     });
     expect(nextSetup(a, facts()).kind).toBe("ready");

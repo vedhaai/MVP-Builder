@@ -62,7 +62,7 @@ beforeEach(async () => {
   store = new MemoryTokenStore();
   provider = new FakeProvider();
   process.exitCode = undefined;
-  for (const f of renderTemplate({ stack: "nextjs-node-postgres", layout: "monorepo", name: "shop", title: "Shop", owner: "alice" }).main!) {
+  for (const f of renderTemplate({ stack: "react-node-postgres", layout: "monorepo", name: "shop", title: "Shop", owner: "alice" }).main!) {
     if (f.path === "mvpb.json") {
       mkdirSync(repo, { recursive: true });
       writeFileSync(join(repo, "mvpb.json"), f.content);
@@ -169,7 +169,7 @@ describe("mvpb ci", () => {
 describe("template mvpb.json files", () => {
   test("every rendered mvpb.json is valid for the CLI, in both layouts", () => {
     for (const layout of ["monorepo", "separate"] as const) {
-      const repos = renderTemplate({ stack: "nextjs-node-postgres", layout, name: "shop", title: "Shop", owner: "alice" });
+      const repos = renderTemplate({ stack: "react-node-postgres", layout, name: "shop", title: "Shop", owner: "alice" });
       for (const [role, files] of Object.entries(repos)) {
         const f = files.find((x) => x.path === "mvpb.json");
         if (role === "spec") {

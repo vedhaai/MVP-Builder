@@ -1,0 +1,63 @@
+name: Preview deploy
+
+# Manual and opt-in: `mvpb preview setup` creates the Azure resource group, the deploy identity and
+# the variables below. Without them this workflow does nothing. No secrets are stored in GitHub:
+# the job signs in to Azure with GitHub's OIDC token (a federated credential on a managed identity
+# that can only act on one resource group).
+on:
+  workflow_dispatch:
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ vars.AZURE_CLIENT_ID != '' }}
+    runs-on: ubuntu-latest
+    environment: preview
+    env:
+      RG: ${{ vars.AZURE_RESOURCE_GROUP }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Infrastructure (database, registry, container apps environment)
+        id: infra
+        run: |
+          set -euo pipefail
+          # The database password is made fresh for each run and handed to Azure as a secure
+          # parameter. It is never stored in GitHub; the container apps receive it from Azure.
+          DB_PASSWORD="$(openssl rand -base64 36 | tr -dc 'A-Za-z0-9' | head -c 28)Aa1"
+          echo "::add-mask::$DB_PASSWORD"
+          echo "DB_PASSWORD=$DB_PASSWORD" >> "$GITHUB_ENV"
+          az deployment group create --resource-group "$RG" --template-file infra/preview.bicep \
+            --parameters name={{name}} dbPassword="$DB_PASSWORD" --query properties.outputs -o json > infra-out.json
+          echo "acr=$(jq -r .acrName.value infra-out.json)" >> "$GITHUB_OUTPUT"
+          echo "login=$(jq -r .acrLoginServer.value infra-out.json)" >> "$GITHUB_OUTPUT"
+
+      - name: API image and app
+        id: api
+        run: |
+          set -euo pipefail
+          az acr build --registry "${{ steps.infra.outputs.acr }}" --image "api:${GITHUB_SHA}" --file apps/api/Dockerfile .
+          az deployment group create --resource-group "$RG" --template-file infra/preview.bicep \
+            --parameters name={{name}} dbPassword="$DB_PASSWORD" apiImage="${{ steps.infra.outputs.login }}/api:${GITHUB_SHA}" \
+            --query properties.outputs -o json > api-out.json
+          echo "fqdn=$(jq -r .apiFqdn.value api-out.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Web image and app
+        run: |
+          set -euo pipefail
+          # the web container proxies /api to the API; the address is set on the app in infra/preview.bicep
+          az acr build --registry "${{ steps.infra.outputs.acr }}" --image "web:${GITHUB_SHA}" --file apps/web/Dockerfile .
+          az deployment group create --resource-group "$RG" --template-file infra/preview.bicep \
+            --parameters name={{name}} dbPassword="$DB_PASSWORD" \
+            apiImage="${{ steps.infra.outputs.login }}/api:${GITHUB_SHA}" webImage="${{ steps.infra.outputs.login }}/web:${GITHUB_SHA}" \
+            --query properties.outputs -o json > web-out.json
+          echo "Preview: https://$(jq -r .webFqdn.value web-out.json)" | tee -a "$GITHUB_STEP_SUMMARY"

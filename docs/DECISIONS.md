@@ -80,3 +80,8 @@ Short records. Format: date, decision, why.
 
 ## Fix: slash commands were not loading (found on first real use)
 - The first version wrote a plugin folder at `.claude/skills/mvpb/` and claimed it loads; Claude Code does not load it, so `/mvpb:start` was missing. Commands are now project commands in `.claude/commands/mvpb/<name>.md` (the subfolder namespaces them as `/mvpb:start`). Role files stay in `.claude/skills/mvpb/roles/`. Released as 0.1.0. Existing workspaces get the commands by running `mvpb init` again in the folder (it regenerates inside an existing workspace).
+
+## Stack change: React (Vite) replaces Next.js (user decision, 0.2.0)
+- Stack id is now `react-node-postgres`: Vite + React 19 + react-router, Fastify API, Postgres. Next.js is gone (the old stack id is not kept; no build had used it yet).
+- Production/preview image: the web app builds to static files served by nginx, which proxies `/api/` to `API_URL` (set at run time on the container app in preview.bicep; no longer a build argument). Dev and `vite preview` proxy `/api` the same way.
+- Verified for real with `scripts/verify-templates.mjs` (both layouts): install from the new lockfiles, lint, typecheck, unit, build, migrate, Playwright e2e + axe. The nginx Docker image and the preview deployment were NOT run (no Docker/Azure here).

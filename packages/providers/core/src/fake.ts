@@ -1,0 +1,125 @@
+import { ProviderError } from "./errors.js";
+import type {
+  BoardRef,
+  CheckState,
+  Owner,
+  Permission,
+  Provider,
+  ProtectResult,
+  Repo,
+  RepoRef,
+} from "./types.js";
+
+export interface FakeOptions {
+  user?: string;
+  orgs?: { login: string; canCreate: boolean }[];
+  /** Plan limitation: protection is not available on private repos. */
+  protectionUnavailableForPrivate?: boolean;
+}
+
+/** In-memory provider used in CI and as the reference for the contract tests. */
+export class FakeProvider implements Provider {
+  readonly kind = "fake";
+  private repos = new Map<string, Repo>();
+  private statuses = new Map<string, { context: string; state: CheckState }[]>();
+  private boards: BoardRef[] = [];
+  readonly protectedRepos = new Map<string, string[]>();
+  private readonly user: string;
+  private readonly orgs: { login: string; canCreate: boolean }[];
+  private readonly noPrivateProtection: boolean;
+
+  constructor(o: FakeOptions = {}) {
+    this.user = o.user ?? "alice";
+    this.orgs = o.orgs ?? [
+      { login: "acme", canCreate: true },
+      { login: "locked", canCreate: false },
+    ];
+    this.noPrivateProtection = o.protectionUnavailableForPrivate ?? false;
+  }
+
+  async currentUser(): Promise<Owner> {
+    return { login: this.user, type: "user" };
+  }
+
+  async listOwners(): Promise<Owner[]> {
+    return [{ login: this.user, type: "user" }, ...this.orgs.map((o) => ({ login: o.login, type: "org" as const }))];
+  }
+
+  private permission(owner: string): Permission {
+    if (owner === this.user) return { ok: true };
+    const org = this.orgs.find((o) => o.login === owner);
+    if (!org) return { ok: false, reason: `Not a member of ${owner}` };
+    return org.canCreate ? { ok: true } : { ok: false, reason: `Members of ${owner} cannot create repositories` };
+  }
+
+  async canCreateRepo(owner: string) {
+    return this.permission(owner);
+  }
+
+  async createRepo(owner: string, name: string, opts: { private?: boolean } = {}): Promise<Repo> {
+    const p = this.permission(owner);
+    if (!p.ok) throw new ProviderError("forbidden", p.reason ?? "forbidden");
+    const key = `${owner}/${name}`;
+    if (this.repos.has(key)) throw new ProviderError("conflict", `${key} already exists`);
+    const repo: Repo = {
+      owner,
+      name,
+      url: `https://fake.test/${key}`,
+      cloneUrl: `https://fake.test/${key}.git`,
+      defaultBranch: "main",
+      private: opts.private ?? true,
+      empty: true,
+    };
+    this.repos.set(key, repo);
+    return structuredClone(repo);
+  }
+
+  async getRepo(owner: string, name: string) {
+    const r = this.repos.get(`${owner}/${name}`);
+    return r ? structuredClone(r) : undefined;
+  }
+
+  /** Test helper: simulate the first push. */
+  markPushed(repo: RepoRef) {
+    const r = this.repos.get(`${repo.owner}/${repo.name}`);
+    if (r) r.empty = false;
+  }
+
+  async protectMain(repo: RepoRef, opts: { requiredChecks?: string[] } = {}): Promise<ProtectResult> {
+    const r = this.repos.get(`${repo.owner}/${repo.name}`);
+    if (!r) throw new ProviderError("not_found", "repo not found");
+    if (r.private && this.noPrivateProtection) {
+      return { protected: false, method: "none", reason: "Branch protection needs a paid plan for private repositories" };
+    }
+    this.protectedRepos.set(`${repo.owner}/${repo.name}`, opts.requiredChecks ?? []);
+    return { protected: true, method: "ruleset" };
+  }
+
+  async canCreateBoard(owner: string) {
+    return this.permission(owner).ok || this.orgs.some((o) => o.login === owner)
+      ? { ok: true }
+      : { ok: false, reason: `Not a member of ${owner}` };
+  }
+
+  async createBoard(owner: string, title: string): Promise<BoardRef> {
+    const p = await this.canCreateBoard(owner);
+    if (!p.ok) throw new ProviderError("forbidden", p.reason ?? "forbidden");
+    const b = { id: `board-${this.boards.length + 1}`, url: `https://fake.test/${owner}/projects/${this.boards.length + 1}`, title };
+    this.boards.push(b);
+    return b;
+  }
+
+  async postStatus(repo: RepoRef, sha: string, state: CheckState, context: string) {
+    if (!this.repos.has(`${repo.owner}/${repo.name}`)) throw new ProviderError("not_found", "repo not found");
+    const k = `${repo.owner}/${repo.name}@${sha}`;
+    this.statuses.set(k, [{ context, state }, ...(this.statuses.get(k) ?? [])]);
+  }
+
+  async getStatuses(repo: RepoRef, sha: string) {
+    const out: Record<string, CheckState> = {};
+    for (const s of this.statuses.get(`${repo.owner}/${repo.name}@${sha}`) ?? []) {
+      if (!(s.context.toLowerCase() in out)) out[s.context.toLowerCase()] = s.state;
+    }
+    return out;
+  }
+}

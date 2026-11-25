@@ -1,6 +1,6 @@
 # MVP Builder — PLAN
 
-Status: APPROVED. M0-M3 done (live Claude Code check pending). Next: M4. Source of truth: docs/BUILD_SPEC.md (copy the PDF content there).
+Status: APPROVED. M0-M3 done, M4 code done (live GitHub confirmation pending, see DECISIONS). Next: M5. Source of truth: docs/BUILD_SPEC.md (copy the PDF content there).
 
 ## Open questions (default assumed)
 | # | Question | Default |

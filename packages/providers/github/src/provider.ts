@@ -1,0 +1,260 @@
+import { Octokit } from "octokit";
+import {
+  ProviderError,
+  withRetry,
+  type BoardRef,
+  type CheckState,
+  type Owner,
+  type Permission,
+  type Provider,
+  type ProtectResult,
+  type Repo,
+  type RepoRef,
+  type RetryOptions,
+} from "@mvpb/providers-core";
+
+interface HttpError {
+  status?: number;
+  message?: string;
+  response?: { headers?: Record<string, string | undefined>; data?: { message?: string } };
+}
+
+function mapError(e: unknown): unknown {
+  const err = e as HttpError;
+  if (typeof err?.status !== "number") return e;
+  const h = err.response?.headers ?? {};
+  const msg = err.response?.data?.message ?? err.message ?? `HTTP ${err.status}`;
+  const retryAfter = h["retry-after"];
+  const reset = h["x-ratelimit-reset"];
+  const limited = err.status === 429 || (err.status === 403 && (h["x-ratelimit-remaining"] === "0" || retryAfter !== undefined));
+  if (limited) {
+    const ms = retryAfter !== undefined ? Number(retryAfter) * 1000 : reset ? Math.max(0, Number(reset) * 1000 - Date.now()) : undefined;
+    return new ProviderError("rate_limited", msg, ms);
+  }
+  if (err.status === 401) return new ProviderError("auth", "GitHub rejected the token. Run mvpb login github.");
+  if (err.status === 403) return new ProviderError("forbidden", msg);
+  if (err.status === 404) return new ProviderError("not_found", msg);
+  if (err.status === 409 || err.status === 422) return new ProviderError("conflict", msg);
+  if (err.status >= 500) return new ProviderError("unavailable", msg);
+  return e;
+}
+
+const gh = (r: RepoRef) => ({ owner: r.owner, repo: r.name });
+
+export interface GitHubOptions {
+  token: string;
+  /** Injectable for tests; defaults to global fetch. */
+  fetch?: typeof fetch;
+  retry?: RetryOptions;
+  baseUrl?: string;
+}
+
+export class GitHubProvider implements Provider {
+  readonly kind = "github";
+  readonly octokit: Octokit;
+  private readonly retry: RetryOptions;
+  private me?: string;
+
+  constructor(o: GitHubOptions) {
+    this.octokit = new Octokit({
+      auth: o.token,
+      ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}),
+      // our own retry handles limits, so the throttle and retry plugins stay off
+      throttle: { enabled: false },
+      retry: { enabled: false },
+      ...(o.fetch ? { request: { fetch: o.fetch } } : {}),
+    });
+    this.retry = o.retry ?? {};
+  }
+
+  private call<T>(fn: () => Promise<T>): Promise<T> {
+    return withRetry(async () => {
+      try {
+        return await fn();
+      } catch (e) {
+        throw mapError(e);
+      }
+    }, this.retry);
+  }
+
+  async currentUser(): Promise<Owner> {
+    const { data } = await this.call(() => this.octokit.rest.users.getAuthenticated());
+    this.me = data.login;
+    return { login: data.login, type: "user" };
+  }
+
+  async listOwners(): Promise<Owner[]> {
+    const user = await this.currentUser();
+    const orgs = await this.call(() => this.octokit.paginate(this.octokit.rest.orgs.listForAuthenticatedUser, { per_page: 100 }));
+    return [user, ...orgs.map((o) => ({ login: o.login, type: "org" as const }))];
+  }
+
+  private async isSelf(owner: string): Promise<boolean> {
+    if (!this.me) await this.currentUser();
+    return owner.toLowerCase() === this.me!.toLowerCase();
+  }
+
+  private async orgMembership(org: string) {
+    try {
+      const { data } = await this.call(() =>
+        this.octokit.request("GET /user/memberships/orgs/{org}", { org }),
+      );
+      return data as { state: string; role: string; permissions?: { can_create_repository?: boolean } };
+    } catch (e) {
+      if (e instanceof ProviderError && e.code === "not_found") return undefined;
+      throw e;
+    }
+  }
+
+  async canCreateRepo(owner: string): Promise<Permission> {
+    if (await this.isSelf(owner)) return { ok: true };
+    const m = await this.orgMembership(owner);
+    if (!m || m.state !== "active") return { ok: false, reason: `You are not an active member of ${owner}` };
+    const can = m.permissions?.can_create_repository ?? m.role === "admin";
+    return can ? { ok: true } : { ok: false, reason: `Members of ${owner} are not allowed to create repositories` };
+  }
+
+  private async toRepo(data: {
+    owner: { login: string };
+    name: string;
+    html_url: string;
+    clone_url: string;
+    default_branch: string;
+    private: boolean;
+  }, emptyHint?: boolean): Promise<Repo> {
+    const repo: RepoRef = { owner: data.owner.login, name: data.name };
+    return {
+      ...repo,
+      url: data.html_url,
+      cloneUrl: data.clone_url,
+      defaultBranch: data.default_branch || "main",
+      private: data.private,
+      empty: emptyHint ?? (await this.isEmpty(repo)),
+    };
+  }
+
+  private async isEmpty(repo: RepoRef): Promise<boolean> {
+    try {
+      await this.call(() => this.octokit.rest.repos.listCommits({ ...gh(repo), per_page: 1 }));
+      return false;
+    } catch (e) {
+      // GitHub answers 409 "Git Repository is empty" before the first commit
+      if (e instanceof ProviderError && e.code === "conflict") return true;
+      throw e;
+    }
+  }
+
+  async createRepo(owner: string, name: string, opts: { private?: boolean; description?: string } = {}): Promise<Repo> {
+    const body = { name, private: opts.private ?? true, auto_init: false, ...(opts.description ? { description: opts.description } : {}) };
+    const { data } = (await this.isSelf(owner))
+      ? await this.call(() => this.octokit.rest.repos.createForAuthenticatedUser(body))
+      : await this.call(() => this.octokit.rest.repos.createInOrg({ org: owner, ...body }));
+    return this.toRepo(data, true);
+  }
+
+  async getRepo(owner: string, name: string): Promise<Repo | undefined> {
+    try {
+      const { data } = await this.call(() => this.octokit.rest.repos.get({ owner, repo: name }));
+      return await this.toRepo(data);
+    } catch (e) {
+      if (e instanceof ProviderError && e.code === "not_found") return undefined;
+      throw e;
+    }
+  }
+
+  /**
+   * Prefers a repository ruleset, falls back to classic branch protection. Both can be
+   * unavailable (for example private repos on a free plan); that is reported, not hidden.
+   */
+  async protectMain(repo: RepoRef, opts: { requiredChecks?: string[] } = {}): Promise<ProtectResult> {
+    const checks = (opts.requiredChecks ?? []).map((context) => ({ context }));
+    const rules: Record<string, unknown>[] = [
+      { type: "deletion" },
+      { type: "non_fast_forward" },
+      { type: "pull_request", parameters: { required_approving_review_count: 0, dismiss_stale_reviews_on_push: false, require_code_owner_review: false, require_last_push_approval: false, required_review_thread_resolution: false } },
+      ...(checks.length ? [{ type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: checks } }] : []),
+    ];
+    let reason = "";
+    try {
+      await this.call(() =>
+        this.octokit.request("POST /repos/{owner}/{repo}/rulesets", {
+          ...gh(repo),
+          name: "mvpb: protect main",
+          target: "branch",
+          enforcement: "active",
+          conditions: { ref_name: { include: ["refs/heads/main"], exclude: [] } },
+          rules,
+        } as never),
+      );
+      return { protected: true, method: "ruleset" };
+    } catch (e) {
+      if (!(e instanceof ProviderError) || !["forbidden", "not_found", "conflict"].includes(e.code)) throw e;
+      reason = e.message;
+    }
+    try {
+      await this.call(() =>
+        this.octokit.rest.repos.updateBranchProtection({
+          ...gh(repo),
+          branch: "main",
+          required_status_checks: checks.length ? { strict: false, contexts: [], checks } : null,
+          enforce_admins: true,
+          required_pull_request_reviews: { required_approving_review_count: 0 },
+          restrictions: null,
+          allow_force_pushes: false,
+          allow_deletions: false,
+        }),
+      );
+      return { protected: true, method: "branch-protection" };
+    } catch (e) {
+      if (!(e instanceof ProviderError) || !["forbidden", "not_found", "conflict"].includes(e.code)) throw e;
+      return { protected: false, method: "none", reason: `${reason}; ${e.message}` };
+    }
+  }
+
+  async canCreateBoard(owner: string): Promise<Permission> {
+    if (await this.isSelf(owner)) return { ok: true };
+    const m = await this.orgMembership(owner);
+    return m?.state === "active" ? { ok: true } : { ok: false, reason: `You are not an active member of ${owner}` };
+  }
+
+  async createBoard(owner: string, title: string, opts: { linkRepo?: RepoRef } = {}): Promise<BoardRef> {
+    const { data: ownerData } = await this.call(() => this.octokit.rest.users.getByUsername({ username: owner }));
+    let repositoryId: string | undefined;
+    if (opts.linkRepo) {
+      const { data } = await this.call(() => this.octokit.rest.repos.get({ owner: opts.linkRepo!.owner, repo: opts.linkRepo!.name }));
+      repositoryId = data.node_id;
+    }
+    const res = await this.call(() =>
+      this.octokit.graphql<{ createProjectV2: { projectV2: { id: string; url: string; title: string } } }>(
+        `mutation($ownerId: ID!, $title: String!, $repositoryId: ID) {
+           createProjectV2(input: { ownerId: $ownerId, title: $title, repositoryId: $repositoryId }) {
+             projectV2 { id url title }
+           }
+         }`,
+        { ownerId: ownerData.node_id, title, repositoryId: repositoryId ?? null },
+      ),
+    );
+    const p = res.createProjectV2.projectV2;
+    return { id: p.id, url: p.url, title: p.title };
+  }
+
+  async postStatus(repo: RepoRef, sha: string, state: CheckState, context: string, description?: string): Promise<void> {
+    await this.call(() =>
+      this.octokit.rest.repos.createCommitStatus({
+        ...gh(repo),
+        sha,
+        state,
+        context,
+        ...(description ? { description: description.slice(0, 140) } : {}),
+      }),
+    );
+  }
+
+  async getStatuses(repo: RepoRef, sha: string): Promise<Record<string, CheckState>> {
+    const list = await this.call(() => this.octokit.paginate(this.octokit.rest.repos.listCommitStatusesForRef, { ...gh(repo), ref: sha, per_page: 100 }));
+    const out: Record<string, CheckState> = {};
+    // newest first: the first entry per context wins
+    for (const s of list) if (!(s.context.toLowerCase() in out)) out[s.context.toLowerCase()] = s.state as CheckState;
+    return out;
+  }
+}

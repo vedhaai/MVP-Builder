@@ -1,0 +1,62 @@
+import { spawn } from "node:child_process";
+
+/** Header git sends for HTTPS basic auth. The token lives only in this process's environment. */
+export function basicAuthHeader(username: string, token: string): string {
+  return `AUTHORIZATION: basic ${Buffer.from(`${username}:${token}`).toString("base64")}`;
+}
+
+/**
+ * Environment for ONE git process that injects an auth header for one host.
+ * - never a command-line argument (visible in the process list), never in a URL;
+ * - credential helpers are reset and prompts are off, so nothing is written to
+ *   .git/config or any helper's store.
+ */
+export function gitAuthEnv(opts: {
+  /** e.g. https://github.com/ */
+  baseUrl: string;
+  header: string;
+  base?: NodeJS.ProcessEnv;
+}): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...(opts.base ?? process.env) };
+  for (const k of Object.keys(env)) if (k.startsWith("GIT_CONFIG_")) delete env[k];
+  const entries: [string, string][] = [
+    [`http.${opts.baseUrl}.extraheader`, opts.header],
+    ["credential.helper", ""],
+  ];
+  env["GIT_CONFIG_COUNT"] = String(entries.length);
+  entries.forEach(([k, v], i) => {
+    env[`GIT_CONFIG_KEY_${i}`] = k;
+    env[`GIT_CONFIG_VALUE_${i}`] = v;
+  });
+  env["GIT_TERMINAL_PROMPT"] = "0";
+  env["GCM_INTERACTIVE"] = "never";
+  return env;
+}
+
+/** Remotes are stored without credentials. */
+export function assertCredentialFreeRemote(url: string): void {
+  if (/^[a-z][a-z0-9+.-]*:\/\/[^/@\s]+@/i.test(url) && !/^ssh:\/\/git@/i.test(url)) {
+    throw new Error("Remote URL contains credentials. Remotes must be stored without credentials.");
+  }
+}
+
+export interface GitResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+export function runGit(
+  args: string[],
+  opts: { cwd: string; env?: NodeJS.ProcessEnv },
+): Promise<GitResult> {
+  return new Promise((resolve, reject) => {
+    const child = spawn("git", args, { cwd: opts.cwd, env: opts.env ?? process.env });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (d: Buffer) => (stdout += d.toString()));
+    child.stderr.on("data", (d: Buffer) => (stderr += d.toString()));
+    child.on("error", reject);
+    child.on("close", (code) => resolve({ code: code ?? 1, stdout, stderr }));
+  });
+}

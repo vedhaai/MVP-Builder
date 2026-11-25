@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import {
@@ -12,7 +12,10 @@ import {
   renderPlanSummary,
   stateExists,
 } from "@mvpb/core";
+import { redact } from "@mvpb/providers-core";
 import { initWorkspace } from "./init.js";
+import { pushBranch } from "./push.js";
+import { defaultServices, type Services } from "./services.js";
 
 export const VERSION = "0.0.0";
 
@@ -24,6 +27,8 @@ export interface CliContext {
    * terminal (an agent's shell has none), so agents cannot approve on the user's behalf.
    */
   ask?: (prompt: string) => Promise<string | undefined>;
+  /** Keychain, network and git. Defaults are real; tests inject fakes. */
+  services?: Services;
 }
 
 async function askOnTerminal(prompt: string): Promise<string | undefined> {
@@ -59,7 +64,11 @@ function engineFor(ctx: CliContext): Engine {
 const print = (ctx: CliContext, json: boolean, value: unknown, text: string) =>
   ctx.out(json ? JSON.stringify(value, null, 2) : text);
 
-export function buildProgram(ctx: CliContext = { root: process.cwd(), out: console.log }): Command {
+export function buildProgram(raw: CliContext = { root: process.cwd(), out: console.log }): Command {
+  // everything the agent can see goes through redaction
+  const ctx: CliContext = { ...raw, out: (l) => raw.out(redact(l)) };
+  let services: Services | undefined = raw.services;
+  const svc = () => (services ??= defaultServices());
   const program = new Command("mvpb")
     .description("MVP Builder: turn a requirement into a working MVP")
     .version(VERSION, "-v, --version")
@@ -74,6 +83,96 @@ export function buildProgram(ctx: CliContext = { root: process.cwd(), out: conso
         (r.created ? "Workspace created" : "Command files regenerated") +
           ` in ${r.root}\nOpen this folder in Claude Code, trust it, then run /mvpb:start <prompt or @file>.`,
       );
+    });
+
+  program
+    .command("login <provider>")
+    .description("Sign in (token goes to the OS keychain, never to the agent)")
+    .action(async (provider: string) => {
+      if (provider !== "github") {
+        throw new Error(
+          provider === "azure"
+            ? "Azure DevOps sign-in comes after the GitHub build loop (planned after M9)."
+            : "Provider must be github or azure.",
+        );
+      }
+      const s = svc();
+      const device = await s.requestDeviceCode(s.clientId, s.fetch);
+      ctx.out(`Open ${device.verificationUri} and enter the code: ${device.userCode}`);
+      const { token, scopes } = await s.pollForToken({
+        clientId: s.clientId,
+        device,
+        ...(s.fetch ? { fetch: s.fetch } : {}),
+        ...(s.sleep ? { sleep: s.sleep } : {}),
+      });
+      const missing = ["repo", "project", "workflow"].filter((x) => !scopes.includes(x));
+      const user = await s.providerFor(token).currentUser();
+      await s.store.set("github", token);
+      ctx.out(`Signed in to GitHub as ${user.login}. Token saved in the OS keychain.`);
+      if (missing.length) ctx.out(`Warning: the token lacks scopes: ${missing.join(", ")}.`);
+    });
+
+  program
+    .command("logout <provider>")
+    .description("Remove the saved token from the keychain")
+    .action(async (provider: string) => {
+      if (provider !== "github") throw new Error("Provider must be github.");
+      await svc().store.delete("github");
+      ctx.out("Signed out of GitHub.");
+    });
+
+  program
+    .command("push")
+    .description("Push the current story branch (the only way code reaches the remote)")
+    .option("--repo <dir>", "repo folder (default: current folder)")
+    .action(async (o: { repo?: string }) => {
+      const s = svc();
+      const r = await pushBranch({
+        repoDir: o.repo ? resolve(ctx.root, o.repo) : ctx.root,
+        store: s.store,
+        ...(s.git ? { git: s.git } : {}),
+      });
+      ctx.out(r.output || (r.ok ? "Pushed." : "Push failed."));
+      if (!r.ok) process.exitCode = 1;
+    });
+
+  program
+    .command("provider-check <provider>")
+    .description("Live check: what this account can do (creates a throwaway private repo and project)")
+    .requiredOption("--owner <login>", "user or organization to test under")
+    .option("--yes", "confirm that a throwaway repo and project will be created")
+    .action(async (provider: string, o: { owner: string; yes?: boolean }) => {
+      if (provider !== "github") throw new Error("Provider must be github.");
+      const s = svc();
+      const token = await s.store.get("github");
+      if (!token) throw new Error("Not signed in. Run: mvpb login github");
+      const p = s.providerFor(token);
+      const me = await p.currentUser();
+      const owners = await p.listOwners();
+      ctx.out(`Signed in as ${me.login}. Owners: ${owners.map((x) => `${x.login} (${x.type})`).join(", ")}`);
+      const repoPerm = await p.canCreateRepo(o.owner);
+      const boardPerm = await p.canCreateBoard(o.owner);
+      ctx.out(`Create repo under ${o.owner}: ${repoPerm.ok ? "yes" : `no (${repoPerm.reason})`}`);
+      ctx.out(`Create project under ${o.owner}: ${boardPerm.ok ? "yes" : `no (${boardPerm.reason})`}`);
+      if (!o.yes) {
+        ctx.out("Re-run with --yes to actually create a throwaway private repo and project.");
+        return;
+      }
+      const name = `mvpb-live-check-${Math.random().toString(36).slice(2, 8)}`;
+      if (repoPerm.ok) {
+        const repo = await p.createRepo(o.owner, name, { private: true });
+        ctx.out(`Repo created: ${repo.url} (empty: ${repo.empty})`);
+        if (boardPerm.ok) {
+          const b = await p.createBoard(o.owner, name, { linkRepo: repo });
+          ctx.out(`Project created and linked: ${b.url}`);
+        }
+        const prot = await p.protectMain(repo, { requiredChecks: ["mvpb/checks"] });
+        ctx.out(`Protect main: ${prot.protected ? `yes via ${prot.method}` : `no (${prot.reason})`}`);
+        ctx.out(`Delete the throwaway repo and project by hand when done: ${repo.url}/settings`);
+      } else if (boardPerm.ok) {
+        const b = await p.createBoard(o.owner, name);
+        ctx.out(`Project created: ${b.url}`);
+      }
     });
 
   program

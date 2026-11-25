@@ -1,0 +1,143 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { runProviderContract } from "../src/contract.js";
+import {
+  FakeProvider,
+  ProviderError,
+  assertCredentialFreeRemote,
+  basicAuthHeader,
+  gitAuthEnv,
+  redact,
+  runGit,
+  withRetry,
+} from "../src/index.js";
+
+runProviderContract("in-memory fake", async () => {
+  const provider = new FakeProvider();
+  return {
+    provider,
+    user: "alice",
+    org: "acme",
+    lockedOrg: "locked",
+    markPushed: (owner, name) => provider.markPushed({ owner, name }),
+  };
+});
+
+describe("fake plan limits", () => {
+  test("reports protection as unavailable instead of pretending", async () => {
+    const p = new FakeProvider({ protectionUnavailableForPrivate: true });
+    await p.createRepo("alice", "priv", { private: true });
+    const r = await p.protectMain({ owner: "alice", name: "priv" });
+    expect(r).toMatchObject({ protected: false, method: "none" });
+    expect(r.reason).toMatch(/plan/);
+  });
+});
+
+describe("retry", () => {
+  const err = (code: ConstructorParameters<typeof ProviderError>[0], ms?: number) => new ProviderError(code, code, ms);
+
+  test("waits for the rate-limit reset, then succeeds", async () => {
+    const waits: number[] = [];
+    let n = 0;
+    const out = await withRetry(
+      async () => {
+        if (++n === 1) throw err("rate_limited", 2500);
+        return "ok";
+      },
+      { sleep: async (ms) => void waits.push(ms) },
+    );
+    expect(out).toBe("ok");
+    expect(waits).toEqual([2500]);
+  });
+
+  test("backs off with jitter on outages, then gives up with the last error", async () => {
+    const waits: number[] = [];
+    await expect(
+      withRetry(
+        async () => {
+          throw err("unavailable");
+        },
+        { maxAttempts: 3, sleep: async (ms) => void waits.push(ms), random: () => 0.5 },
+      ),
+    ).rejects.toMatchObject({ code: "unavailable" });
+    expect(waits).toEqual([750, 1500]);
+  });
+
+  test("does not retry other errors, or waits longer than the cap", async () => {
+    let n = 0;
+    await expect(withRetry(async () => { n++; throw err("forbidden"); })).rejects.toMatchObject({ code: "forbidden" });
+    expect(n).toBe(1);
+    await expect(
+      withRetry(async () => { throw err("rate_limited", 99 * 60_000); }, { sleep: async () => {} }),
+    ).rejects.toMatchObject({ code: "rate_limited" });
+  });
+});
+
+describe("git credential handling", () => {
+  const TOKEN = "gho_" + "a".repeat(36);
+  let dir: string;
+  beforeEach(() => (dir = mkdtempSync(join(tmpdir(), "mvpb-git-"))));
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("env injects the header for one host, resets helpers, disables prompts", () => {
+    const env = gitAuthEnv({
+      baseUrl: "https://github.com/",
+      header: basicAuthHeader("x-access-token", TOKEN),
+      base: { PATH: "p", GIT_CONFIG_COUNT: "9", GIT_CONFIG_KEY_0: "stale" },
+    });
+    expect(env["GIT_CONFIG_COUNT"]).toBe("2");
+    expect(env["GIT_CONFIG_KEY_0"]).toBe("http.https://github.com/.extraheader");
+    expect(env["GIT_CONFIG_VALUE_0"]).toMatch(/^AUTHORIZATION: basic /);
+    expect(env["GIT_CONFIG_KEY_1"]).toBe("credential.helper");
+    expect(env["GIT_CONFIG_VALUE_1"]).toBe("");
+    expect(env["GIT_TERMINAL_PROMPT"]).toBe("0");
+    expect(env["PATH"]).toBe("p");
+  });
+
+  test("rejects remotes that embed credentials", () => {
+    expect(() => assertCredentialFreeRemote(`https://x-access-token:${TOKEN}@github.com/a/b.git`)).toThrow(/credentials/);
+    expect(() => assertCredentialFreeRemote("https://user@github.com/a/b.git")).toThrow(/credentials/);
+    expect(() => assertCredentialFreeRemote("https://github.com/a/b.git")).not.toThrow();
+    expect(() => assertCredentialFreeRemote("git@github.com:a/b.git")).not.toThrow();
+  });
+
+  test("a real git push with injected env leaves no token in .git/config or the command line", async () => {
+    const remote = join(dir, "remote.git");
+    const work = join(dir, "work");
+    execFileSync("git", ["init", "--bare", "-b", "main", remote]);
+    execFileSync("git", ["init", "-b", "main", work]);
+    writeFileSync(join(work, "a.txt"), "hi");
+    const g = (args: string[]) => execFileSync("git", ["-C", work, "-c", "user.email=t@t", "-c", "user.name=t", ...args]);
+    g(["add", "."]);
+    g(["commit", "-m", "init"]);
+    g(["remote", "add", "origin", remote]);
+
+    const env = gitAuthEnv({ baseUrl: "https://github.com/", header: basicAuthHeader("x-access-token", TOKEN) });
+    const args = ["push", "-u", "origin", "main"];
+    expect(args.join(" ")).not.toContain(TOKEN);
+    const r = await runGit(args, { cwd: work, env });
+    expect(r.code).toBe(0);
+
+    const config = readFileSync(join(work, ".git", "config"), "utf8");
+    expect(config).not.toContain(TOKEN);
+    expect(config).not.toContain(Buffer.from(`x-access-token:${TOKEN}`).toString("base64"));
+    expect(config).not.toMatch(/extraheader|helper/);
+  });
+});
+
+describe("redaction", () => {
+  test("removes token shapes, auth headers and exact secrets", () => {
+    const t = "ghp_" + "b".repeat(36);
+    const out = redact(`push failed: ${t}\nAUTHORIZATION: basic eHg6dG9rZW4=\naccess_token=abc123def&x=1 custom-secret-value`, [
+      "custom-secret-value",
+    ]);
+    expect(out).not.toContain(t);
+    expect(out).not.toContain("eHg6dG9rZW4=");
+    expect(out).not.toContain("abc123def");
+    expect(out).not.toContain("custom-secret-value");
+    expect(out).toContain("[redacted]");
+  });
+});

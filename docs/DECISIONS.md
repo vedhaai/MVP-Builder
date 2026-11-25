@@ -77,3 +77,6 @@ Short records. Format: date, decision, why.
 ## M14: dogfood (simulated)
 - Task tracker built from an empty folder, end to end, against the fake GitHub: monorepo (handover.test.ts "a full dogfood run") and separate repos (dogfood.test.ts), plus the autopilot run (autopilot.test.ts). All gates crossed, board closed, 100%.
 - NOT done, needs the user's accounts: the real runs the spec asks for, once on GitHub (personal account, separate repos) and once on Azure DevOps (existing project, monorepo, mvpb/checks fallback). Azure DevOps provider is deferred. Before the GitHub run, execute `mvpb provider-check`.
+
+## Fix: slash commands were not loading (found on first real use)
+- The first version wrote a plugin folder at `.claude/skills/mvpb/` and claimed it loads; Claude Code does not load it, so `/mvpb:start` was missing. Commands are now project commands in `.claude/commands/mvpb/<name>.md` (the subfolder namespaces them as `/mvpb:start`). Role files stay in `.claude/skills/mvpb/roles/`. Released as 0.1.0. Existing workspaces get the commands by running `mvpb init` again in the folder (it regenerates inside an existing workspace).

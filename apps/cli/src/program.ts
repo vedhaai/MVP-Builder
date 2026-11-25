@@ -42,7 +42,7 @@ import { rebuildWorkspace } from "./rebuild.js";
 import { pushBranch } from "./push.js";
 import { defaultServices, type Services } from "./services.js";
 
-export const VERSION = "0.0.0";
+export const VERSION = "0.1.0";
 
 export interface CliContext {
   root: string;

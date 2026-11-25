@@ -7,9 +7,10 @@ export interface GeneratedFile {
 }
 
 /**
- * Claude Code only namespaces commands as /plugin:name for plugins, so commands are
- * written as a small plugin that loads from <workspace>/.claude/skills/mvpb/ after the
- * folder is trusted. Verified against code.claude.com/docs (skills, plugins/loading).
+ * Slash commands are project commands in .claude/commands/mvpb/<name>.md: a subfolder
+ * namespaces them, so they appear as /mvpb:start, /mvpb:continue and so on. (A plugin folder
+ * inside .claude/skills is NOT loaded by Claude Code, which is what the first version did.)
+ * Role files live in .claude/skills/mvpb/roles/ (plain files the commands tell the agent to read).
  */
 export const PLUGIN_DIR = ".claude/skills/mvpb";
 
@@ -25,7 +26,6 @@ Never push code yourself (use \`mvpb push\`), never edit .mvpb/, never ask for t
 function skill(name: string, description: string, body: string, argumentHint?: string): GeneratedFile {
   const fm = [
     "---",
-    `name: ${name}`,
     `description: ${description}`,
     // Commands are user-typed only; Claude must not trigger them on its own.
     "disable-model-invocation: true",
@@ -33,7 +33,7 @@ function skill(name: string, description: string, body: string, argumentHint?: s
     "---",
     "",
   ].join("\n");
-  return { path: `${PLUGIN_DIR}/skills/${name}/SKILL.md`, content: fm + body.trim() + "\n" };
+  return { path: `.claude/commands/mvpb/${name}.md`, content: fm + body.trim() + "\n" };
 }
 
 const SKILLS: GeneratedFile[] = [
@@ -89,15 +89,6 @@ You start with no memory of how the work was built. The delegating message names
 
 export function renderClaudeCode(): GeneratedFile[] {
   return [
-    {
-      path: `${PLUGIN_DIR}/.claude-plugin/plugin.json`,
-      content:
-        JSON.stringify(
-          { name: "mvpb", description: "MVP Builder commands", version: "0.0.0" },
-          null,
-          2,
-        ) + "\n",
-    },
     ...SKILLS,
     ...ROLE_NAMES.map((r) => ({
       path: `${PLUGIN_DIR}/roles/${r}.md`,

@@ -267,8 +267,10 @@ describe("engine", () => {
     files.add("spec/reviews/review-final.json");
     await e.done("final-review");
     expect(e.status().percent).toBe(100);
+    // the handover is the CLI's job: the agent cannot finish the build by saying so
     files.add("spec/reports/handover.md");
-    expect(await e.done("handover")).toEqual({ ok: true, next: "complete" });
+    expect(await e.done("handover")).toMatchObject({ ok: false, reason: expect.stringContaining("mvpb handover") });
+    e.completeBuild();
     expect(e.next()).toEqual({ kind: "complete" });
   });
 

@@ -74,6 +74,25 @@ export function runProviderContract(label: string, make: () => Promise<ContractW
       }
     });
 
+    test("repository variables and environments can be set, updated and removed", async () => {
+      const w = await make();
+      const repo = { owner: w.user, name: "auto" };
+      await w.provider.createRepo(repo.owner, repo.name);
+      await w.provider.setRepoVariable(repo, "AZURE_CLIENT_ID", "abc");
+      await w.provider.setRepoVariable(repo, "AZURE_CLIENT_ID", "def"); // updating is not an error
+      await w.provider.ensureEnvironment(repo, "preview");
+      await w.provider.ensureEnvironment(repo, "preview");
+      await w.provider.dispatchWorkflow(repo, "preview.yml", "main");
+      expect(await w.provider.latestWorkflowRun(repo, "preview.yml")).toBeUndefined();
+      const ids = await w.provider.repoIds(repo);
+      expect(ids.repoId).toBeGreaterThan(0);
+      expect(ids.ownerId).toBeGreaterThan(0);
+      await w.provider.deleteRepoVariable(repo, "AZURE_CLIENT_ID");
+      await w.provider.deleteRepoVariable(repo, "AZURE_CLIENT_ID"); // already gone: still fine
+      await w.provider.deleteEnvironment(repo, "preview");
+      await w.provider.deleteEnvironment(repo, "preview");
+    });
+
     test("a board linked to a repo can be found again", async () => {
       const w = await make();
       const repo = { owner: w.user, name: "linked" };

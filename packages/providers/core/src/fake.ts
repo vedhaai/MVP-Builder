@@ -9,6 +9,7 @@ import type {
   PullRequest,
   Repo,
   WorkItem,
+  WorkflowRun,
   WorkItemInput,
   WorkItemPatch,
   RepoRef,
@@ -99,6 +100,45 @@ export class FakeProvider implements Provider {
     }
     this.protectedRepos.set(`${repo.owner}/${repo.name}`, opts.requiredChecks ?? []);
     return { protected: true, method: "ruleset" };
+  }
+
+  readonly variables = new Map<string, Map<string, string>>();
+  readonly environments = new Map<string, Set<string>>();
+  readonly dispatched: { repo: string; file: string; ref: string }[] = [];
+  /** Test helper: what the next workflow run looks like. */
+  workflowRun: WorkflowRun | undefined;
+
+  private vars(repo: RepoRef) {
+    const k = `${repo.owner}/${repo.name}`;
+    if (!this.repos.has(k)) throw new ProviderError("not_found", "repo not found");
+    if (!this.variables.has(k)) this.variables.set(k, new Map());
+    return this.variables.get(k)!;
+  }
+  async setRepoVariable(repo: RepoRef, name: string, value: string) {
+    this.vars(repo).set(name, value);
+  }
+  async deleteRepoVariable(repo: RepoRef, name: string) {
+    this.vars(repo).delete(name);
+  }
+  async ensureEnvironment(repo: RepoRef, name: string) {
+    this.vars(repo);
+    const k = `${repo.owner}/${repo.name}`;
+    this.environments.set(k, (this.environments.get(k) ?? new Set()).add(name));
+  }
+  async deleteEnvironment(repo: RepoRef, name: string) {
+    this.environments.get(`${repo.owner}/${repo.name}`)?.delete(name);
+  }
+  async dispatchWorkflow(repo: RepoRef, file: string, ref: string) {
+    this.vars(repo);
+    this.dispatched.push({ repo: `${repo.owner}/${repo.name}`, file, ref });
+  }
+  async latestWorkflowRun(repo: RepoRef) {
+    this.vars(repo);
+    return this.workflowRun ? structuredClone(this.workflowRun) : undefined;
+  }
+  async repoIds(repo: RepoRef) {
+    this.vars(repo);
+    return { repoId: 1000 + repo.name.length, ownerId: 2000 + repo.owner.length };
   }
 
   private items = new Map<string, WorkItem[]>();

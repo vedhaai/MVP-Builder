@@ -30,7 +30,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const filesDir = (stack: string) => join(here, "..", stack, "files");
 
 /** npm drops .gitignore from packages, so it ships as gitignore.template. */
-const RENAMES: Record<string, string> = { "gitignore.template": ".gitignore" };
+const RENAMES: Record<string, string> = { "gitignore.template": ".gitignore", "dockerignore.template": ".dockerignore" };
 
 function walk(dir: string, prefix = ""): string[] {
   if (!existsSync(dir)) return [];
@@ -81,6 +81,7 @@ export function renderTemplate(opts: RenderOptions): RenderedRepos {
     const main = new Map<string, string>();
     layer(main, s, "monorepo", "", opts);
     layer(main, s, "api", "apps/api", opts);
+    layer(main, s, "monorepo-api", "apps/api", opts);
     layer(main, s, "web", "apps/web", opts);
     layer(main, s, "monorepo-web", "apps/web", opts);
     const lock = lockfile(s, "monorepo");
@@ -102,4 +103,120 @@ export function renderTemplate(opts: RenderOptions): RenderedRepos {
   const spec = new Map<string, string>();
   layer(spec, s, "separate-spec", "", opts);
   return { spec: toFiles(spec), web: toFiles(web), api: toFiles(api) };
+}
+
+export interface RunGuideOptions {
+  stack: string;
+  layout: Layout;
+  title: string;
+  /** Repo role -> folder name in the workspace. */
+  dirs: Partial<Record<RepoRole, string>>;
+}
+
+/** How to run the finished product on a laptop. Specific to the stack, so it lives with the template. */
+export function localRunGuide(o: RunGuideOptions): string {
+  if (!(STACK_IDS as readonly string[]).includes(o.stack)) throw new Error(`Unknown stack ${o.stack}`);
+  const prereq = [
+    "## What you need",
+    "",
+    "- Node.js 22 or newer, and pnpm (`corepack enable` turns it on)",
+    "- Docker, for the local PostgreSQL database",
+    "- Git",
+    "",
+  ];
+  const envTable = [
+    "## Settings",
+    "",
+    "| Variable | Used by | Default |",
+    "|---|---|---|",
+    "| `DATABASE_URL` | API and its tests | `postgres://postgres:postgres@localhost:5432/app` (tests use `.../app_test`) |",
+    "| `PORT` | API | `4000` |",
+    "| `API_URL` | web, at build and start (where `/api` is proxied) | `http://localhost:4000` |",
+    "",
+    "The passwords in `docker-compose.yml` are development defaults for your own machine only.",
+    "",
+  ];
+  if (o.layout === "monorepo") {
+    const dir = o.dirs.main ?? "app";
+    return [
+      `# Run ${o.title} locally`,
+      "",
+      ...prereq,
+      "## Start it",
+      "",
+      "```",
+      `cd ${dir}`,
+      "docker compose up -d --wait        # PostgreSQL on :5432 (databases: app, app_test)",
+      "pnpm install",
+      "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app pnpm db:migrate",
+      "```",
+      "",
+      "In one terminal:",
+      "```",
+      "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app pnpm --filter ./apps/api dev",
+      "```",
+      "In another:",
+      "```",
+      "pnpm --filter ./apps/web dev",
+      "```",
+      "",
+      "Open http://localhost:3000 (the API answers at http://localhost:4000/health).",
+      "",
+      "## Check it",
+      "",
+      "```",
+      "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app_test pnpm lint && pnpm typecheck && pnpm test",
+      "pnpm e2e        # builds, migrates and runs the browser tests on the full stack",
+      "```",
+      "",
+      "## Stop and reset",
+      "",
+      "```",
+      "docker compose down        # stop, keep the data",
+      "docker compose down -v     # stop and delete the data",
+      "```",
+      "",
+      ...envTable,
+    ].join("\n");
+  }
+  const api = o.dirs.api ?? "api";
+  const web = o.dirs.web ?? "web";
+  return [
+    `# Run ${o.title} locally`,
+    "",
+    ...prereq,
+    "## Start the API",
+    "",
+    "```",
+    `cd ${api}`,
+    "docker compose up -d --wait        # PostgreSQL on :5432",
+    "pnpm install",
+    "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app pnpm db:migrate",
+    "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app pnpm dev      # http://localhost:4000",
+    "```",
+    "",
+    "## Start the web app",
+    "",
+    "In another terminal:",
+    "```",
+    `cd ${web}`,
+    "pnpm install",
+    "pnpm dev                            # http://localhost:3000, proxies /api to the API",
+    "```",
+    "",
+    "## Check it",
+    "",
+    "```",
+    `cd ${api} && DATABASE_URL=postgres://postgres:postgres@localhost:5432/app_test pnpm lint && pnpm typecheck && pnpm test`,
+    `cd ${web} && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm e2e   # the API is mocked here`,
+    "```",
+    "",
+    "## Stop and reset",
+    "",
+    "```",
+    `cd ${api} && docker compose down -v`,
+    "```",
+    "",
+    ...envTable,
+  ].join("\n");
 }

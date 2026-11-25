@@ -15,6 +15,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@azure/msal-node": "^7.2.3",
     "@mvpb/adapter-claude-code": "workspace:*",
     "@mvpb/core": "workspace:*",
     "@mvpb/provider-github": "workspace:*",

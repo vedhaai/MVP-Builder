@@ -18,6 +18,8 @@ export interface Services {
   fetch?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
   git?: GitRunner;
+  /** Azure Resource Manager for the preview deploy. Defaults to the real thing, signed in by device code. */
+  arm?: import("./azure.js").Arm;
   /** Runs mvpb.json commands. Defaults to a real shell. */
   runCommand?: CommandRunner;
   /** Build a provider from a token. */

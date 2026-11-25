@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { renderTemplate, safeTitle, type Layout, type RenderedFile } from "../src/index.js";
+import { localRunGuide, renderTemplate, safeTitle, type Layout, type RenderedFile } from "../src/index.js";
 
 const opts = (layout: Layout) => ({ stack: "nextjs-node-postgres", layout, name: "shop", title: "Team Shop", owner: "alice" });
 const paths = (files: RenderedFile[] = []) => files.map((f) => f.path);
@@ -131,5 +131,65 @@ describe("rendering rules", () => {
     for (const files of Object.values(renderTemplate(opts("monorepo")))) {
       for (const f of files) expect(f.content).not.toMatch(/ghp_|gho_|github_pat_|BEGIN (RSA|PRIVATE)/);
     }
+  });
+});
+
+describe("preview deploy files", () => {
+  const main = renderTemplate(opts("monorepo")).main!;
+
+  test("the monorepo ships the workflow, the infrastructure template and the Dockerfiles", () => {
+    for (const p of [".github/workflows/preview.yml", "infra/preview.bicep", "apps/api/Dockerfile", "apps/web/Dockerfile", ".dockerignore"]) {
+      expect(paths(main), p).toContain(p);
+    }
+  });
+
+  test("the workflow signs in with OIDC and holds no secrets", () => {
+    const wf = find(main, ".github/workflows/preview.yml")!.content;
+    expect(wf).toContain("id-token: write");
+    expect(wf).toContain("azure/login@v2");
+    expect(wf).toContain("vars.AZURE_CLIENT_ID");
+    expect(wf).not.toMatch(/secrets\./);
+    expect(wf).not.toMatch(/client-secret|AZURE_CREDENTIALS/i);
+    expect(wf).toContain("if: ${{ vars.AZURE_CLIENT_ID != '' }}"); // inert until the CLI has set the variables up
+    expect(wf).toContain("name=shop"); // the product slug was substituted
+  });
+
+  test("the infrastructure needs no role assignments, so Contributor on the group is enough", () => {
+    const bicep = find(main, "infra/preview.bicep")!.content;
+    expect(bicep).not.toContain("roleAssignments");
+    expect(bicep).toContain("@secure()");
+  });
+
+  test("the separate layout has no preview files (the preview supports the monorepo for now)", () => {
+    const sep = renderTemplate(opts("separate"));
+    for (const files of Object.values(sep)) {
+      expect(paths(files).some((p) => p.includes("preview") || p.includes("Dockerfile"))).toBe(false);
+    }
+  });
+
+  test("next only builds a standalone server when the Docker image asks for it", () => {
+    const cfg = find(main, "apps/web/next.config.mjs")!.content;
+    expect(cfg).toContain('process.env.NEXT_OUTPUT === "standalone"');
+  });
+});
+
+describe("local run guide", () => {
+  test("monorepo guide: start, check, reset, settings", () => {
+    const g = localRunGuide({ stack: "nextjs-node-postgres", layout: "monorepo", title: "Team Shop", dirs: { main: "shop" } });
+    for (const needle of ["# Run Team Shop locally", "cd shop", "docker compose up -d --wait", "pnpm db:migrate", "http://localhost:3000", "pnpm e2e", "docker compose down -v", "`DATABASE_URL`"]) {
+      expect(g).toContain(needle);
+    }
+  });
+
+  test("separate guide: API first, then web, each in its folder", () => {
+    const g = localRunGuide({ stack: "nextjs-node-postgres", layout: "separate", title: "Team Shop", dirs: { api: "shop-api", web: "shop-web", spec: "shop-spec" } });
+    expect(g).toContain("cd shop-api");
+    expect(g).toContain("cd shop-web");
+    expect(g.indexOf("Start the API")).toBeLessThan(g.indexOf("Start the web app"));
+    expect(g).toContain("the API is mocked here");
+  });
+
+  test("rejects an unknown stack", () => {
+    expect(() => localRunGuide({ stack: "rails", layout: "monorepo", title: "x", dirs: {} })).toThrow(/Unknown stack/);
   });
 });

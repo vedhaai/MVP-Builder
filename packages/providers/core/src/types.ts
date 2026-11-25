@@ -146,7 +146,26 @@ export interface WorkItems {
   updateWorkItem(repo: RepoRef, number: number, patch: WorkItemPatch, board?: BoardRef): Promise<void>;
 }
 
-export interface Provider extends RepoHost, Board, CiStatus, PullRequests, WorkItems {}
+export interface WorkflowRun {
+  id: number;
+  status: "queued" | "in_progress" | "completed";
+  conclusion: "success" | "failure" | "cancelled" | null;
+  url: string;
+}
+
+/** Repository automation: variables (never secrets), environments and workflow runs. */
+export interface Automation {
+  setRepoVariable(repo: RepoRef, name: string, value: string): Promise<void>;
+  deleteRepoVariable(repo: RepoRef, name: string): Promise<void>;
+  ensureEnvironment(repo: RepoRef, name: string): Promise<void>;
+  deleteEnvironment(repo: RepoRef, name: string): Promise<void>;
+  dispatchWorkflow(repo: RepoRef, file: string, ref: string): Promise<void>;
+  latestWorkflowRun(repo: RepoRef, file: string): Promise<WorkflowRun | undefined>;
+  /** Numeric IDs GitHub may put in OIDC subject claims (the immutable format). */
+  repoIds(repo: RepoRef): Promise<{ repoId: number; ownerId: number }>;
+}
+
+export interface Provider extends RepoHost, Board, CiStatus, PullRequests, WorkItems, Automation {}
 
 /** Where tokens live. The OS keychain in the CLI; a memory fake in tests. */
 export interface TokenStore {

@@ -11,6 +11,7 @@ import {
   type PullRequest,
   type Repo,
   type WorkItem,
+  type WorkflowRun,
   type WorkItemInput,
   type WorkItemKind,
   type WorkItemPatch,
@@ -102,6 +103,10 @@ function toWorkItem(i: IssueLike): WorkItem | undefined {
     blocked: names.includes(LABEL.blocked),
   };
 }
+
+const ignoreNotFound = (e: unknown): void => {
+  if (!(e instanceof ProviderError) || e.code !== "not_found") throw e;
+};
 
 const RULESET_NAME = "mvpb: protect main";
 
@@ -330,6 +335,52 @@ export class GitHubProvider implements Provider {
     if (await this.isSelf(owner)) return { ok: true };
     const m = await this.orgMembership(owner);
     return m?.state === "active" ? { ok: true } : { ok: false, reason: `You are not an active member of ${owner}` };
+  }
+
+  async setRepoVariable(repo: RepoRef, name: string, value: string): Promise<void> {
+    try {
+      await this.call(() => this.octokit.request("POST /repos/{owner}/{repo}/actions/variables", { ...gh(repo), name, value } as never));
+    } catch (e) {
+      if (!(e instanceof ProviderError) || e.code !== "conflict") throw e;
+      await this.call(() => this.octokit.request("PATCH /repos/{owner}/{repo}/actions/variables/{name}", { ...gh(repo), name, value } as never));
+    }
+  }
+
+  async deleteRepoVariable(repo: RepoRef, name: string): Promise<void> {
+    await this.call(() => this.octokit.request("DELETE /repos/{owner}/{repo}/actions/variables/{name}", { ...gh(repo), name } as never)).catch(ignoreNotFound);
+  }
+
+  async ensureEnvironment(repo: RepoRef, name: string): Promise<void> {
+    await this.call(() => this.octokit.request("PUT /repos/{owner}/{repo}/environments/{environment_name}", { ...gh(repo), environment_name: name } as never));
+  }
+
+  async deleteEnvironment(repo: RepoRef, name: string): Promise<void> {
+    await this.call(() => this.octokit.request("DELETE /repos/{owner}/{repo}/environments/{environment_name}", { ...gh(repo), environment_name: name } as never)).catch(ignoreNotFound);
+  }
+
+  async dispatchWorkflow(repo: RepoRef, file: string, ref: string): Promise<void> {
+    await this.call(() =>
+      this.octokit.request("POST /repos/{owner}/{repo}/actions/workflows/{workflow_id}/dispatches", { ...gh(repo), workflow_id: file, ref } as never),
+    );
+  }
+
+  async latestWorkflowRun(repo: RepoRef, file: string): Promise<WorkflowRun | undefined> {
+    const { data } = await this.call(() =>
+      this.octokit.request("GET /repos/{owner}/{repo}/actions/workflows/{workflow_id}/runs", { ...gh(repo), workflow_id: file, per_page: 1 } as never),
+    );
+    const run = (data as { workflow_runs: { id: number; status: string; conclusion: string | null; html_url: string }[] }).workflow_runs[0];
+    if (!run) return undefined;
+    return {
+      id: run.id,
+      status: run.status === "completed" ? "completed" : run.status === "in_progress" ? "in_progress" : "queued",
+      conclusion: run.conclusion === "success" ? "success" : run.conclusion === "cancelled" ? "cancelled" : run.conclusion ? "failure" : null,
+      url: run.html_url,
+    };
+  }
+
+  async repoIds(repo: RepoRef): Promise<{ repoId: number; ownerId: number }> {
+    const { data } = await this.call(() => this.octokit.rest.repos.get(gh(repo)));
+    return { repoId: data.id, ownerId: data.owner.id };
   }
 
   async findBoard(repo: RepoRef): Promise<BoardRef | undefined> {

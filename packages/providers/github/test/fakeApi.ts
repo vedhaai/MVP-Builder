@@ -67,6 +67,11 @@ export class FakeGithubApi {
     return { ...i, html_url: `https://github.com/${owner}/${name}/issues/${i.number}` };
   }
 
+  readonly variables = new Map<string, Map<string, string>>();
+  readonly environments = new Set<string>();
+  readonly dispatches: { repo: string; workflow: string; ref: string }[] = [];
+  workflowRuns: { id: number; status: string; conclusion: string | null; html_url: string }[] = [];
+
   private branches = new Map<string, string>();
   private prs = new Map<string, { number: number; state: string; merged: boolean; head: { ref: string; sha: string }; base: { ref: string } }[]>();
   private checkRuns = new Map<string, { name: string; status: string; conclusion: string | null }[]>();
@@ -123,7 +128,8 @@ export class FakeGithubApi {
   private repoJson(r: Repo) {
     return {
       name: r.name,
-      owner: { login: r.owner },
+      id: 5000 + r.name.length,
+      owner: { login: r.owner, id: 7000 + r.owner.length },
       private: r.private,
       html_url: `https://github.com/${r.owner}/${r.name}`,
       clone_url: `https://github.com/${r.owner}/${r.name}.git`,
@@ -300,6 +306,38 @@ export class FakeGithubApi {
       if (!this.subIssues) return json(404, { message: "Not Found" });
       this.subIssueLinks.push({ parent: Number(m[3]), childId: body["sub_issue_id"] });
       return json(201, {});
+    }
+    if (method === "POST" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/actions\/variables$/))) {
+      const key = `${m[1]}/${m[2]}`;
+      if (!this.repos.has(key)) return json(404, { message: "Not Found" });
+      const vars = this.variables.get(key) ?? new Map<string, string>();
+      if (vars.has(body["name"])) return json(409, { message: "Variable already exists" });
+      vars.set(body["name"], body["value"]);
+      this.variables.set(key, vars);
+      return json(201, {});
+    }
+    if ((method === "PATCH" || method === "DELETE") && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/actions\/variables\/([^/]+)$/))) {
+      const vars = this.variables.get(`${m[1]}/${m[2]}`);
+      if (!vars?.has(m[3]!)) return json(404, { message: "Not Found" });
+      if (method === "PATCH") vars.set(m[3]!, body["value"]);
+      else vars.delete(m[3]!);
+      return json(204, undefined);
+    }
+    if ((method === "PUT" || method === "DELETE") && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/environments\/([^/]+)$/))) {
+      const k = `${m[1]}/${m[2]}/${decodeURIComponent(m[3]!)}`;
+      if (method === "PUT") {
+        this.environments.add(k);
+        return json(200, { name: m[3] });
+      }
+      if (!this.environments.delete(k)) return json(404, { message: "Not Found" });
+      return json(204, undefined);
+    }
+    if (method === "POST" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/actions\/workflows\/([^/]+)\/dispatches$/))) {
+      this.dispatches.push({ repo: `${m[1]}/${m[2]}`, workflow: m[3]!, ref: body["ref"] });
+      return json(204, undefined);
+    }
+    if (method === "GET" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/actions\/workflows\/([^/]+)\/runs$/))) {
+      return json(200, { total_count: this.workflowRuns.length, workflow_runs: this.workflowRuns.slice(0, 1) });
     }
     if (method === "POST" && path === "/graphql") {
       const query = String(body["query"]);

@@ -234,6 +234,9 @@ export class Engine {
     if (state.step === "board-sync") {
       return { ok: false, reason: "The board is created by the CLI: run `mvpb board sync`." };
     }
+    if (state.step === "handover") {
+      return { ok: false, reason: "The handover is done by the CLI: run `mvpb handover`. It writes the report and merges the final documentation." };
+    }
     if (state.step === "final-testing") return this.finishFinalTesting(state);
     const def = STEP_DEFS[state.step];
     const base = baseDir(state);
@@ -265,11 +268,6 @@ export class Engine {
 
     const next = structuredClone(state);
     if (state.step === "final-review") next.finalReviewPassed = true;
-    if (state.step === "handover") {
-      next.completed = true;
-      this.save(next);
-      return { ok: true, next: "complete" };
-    }
     const nxt = STEPS[STEPS.indexOf(state.step) + 1]!;
     // wave-review is only entered from inside build
     next.step = nxt;
@@ -568,6 +566,15 @@ export class Engine {
     const state = structuredClone(this.state);
     state.stories = next.stories;
     state.nextStoryNumber = next.nextStoryNumber;
+    this.save(state);
+  }
+
+  /** The build is finished: everything is reviewed, tested, handed over and merged. */
+  completeBuild(): void {
+    const state = structuredClone(this.state);
+    if (state.step !== "handover") throw new Error(`Current step is "${state.step}", not "handover"`);
+    state.completed = true;
+    state.finalReviewPassed = true;
     this.save(state);
   }
 

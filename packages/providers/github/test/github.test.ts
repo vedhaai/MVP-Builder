@@ -194,6 +194,50 @@ describe("GitHub provider specifics", () => {
     });
   });
 
+  describe("repository automation", () => {
+    test("variables are created, then updated in place when they already exist, and deleted quietly", async () => {
+      const { api, provider } = world();
+      const repo = { owner: "alice", name: "auto" };
+      await provider.createRepo(repo.owner, repo.name);
+      await provider.setRepoVariable(repo, "AZURE_CLIENT_ID", "one");
+      await provider.setRepoVariable(repo, "AZURE_CLIENT_ID", "two");
+      expect(api.variables.get("alice/auto")!.get("AZURE_CLIENT_ID")).toBe("two");
+      await provider.deleteRepoVariable(repo, "AZURE_CLIENT_ID");
+      await provider.deleteRepoVariable(repo, "AZURE_CLIENT_ID"); // already gone
+      expect(api.variables.get("alice/auto")!.size).toBe(0);
+    });
+
+    test("environments, dispatch and the latest run", async () => {
+      const { api, provider } = world();
+      const repo = { owner: "alice", name: "auto" };
+      await provider.createRepo(repo.owner, repo.name);
+      await provider.ensureEnvironment(repo, "preview");
+      expect([...api.environments]).toEqual(["alice/auto/preview"]);
+      await provider.dispatchWorkflow(repo, "preview.yml", "main");
+      expect(api.dispatches).toEqual([{ repo: "alice/auto", workflow: "preview.yml", ref: "main" }]);
+
+      expect(await provider.latestWorkflowRun(repo, "preview.yml")).toBeUndefined();
+      api.workflowRuns = [{ id: 9, status: "completed", conclusion: "success", html_url: "https://github.com/alice/auto/actions/runs/9" }];
+      expect(await provider.latestWorkflowRun(repo, "preview.yml")).toEqual({ id: 9, status: "completed", conclusion: "success", url: "https://github.com/alice/auto/actions/runs/9" });
+      api.workflowRuns = [{ id: 10, status: "in_progress", conclusion: null, html_url: "u" }];
+      expect(await provider.latestWorkflowRun(repo, "preview.yml")).toMatchObject({ status: "in_progress", conclusion: null });
+      api.workflowRuns = [{ id: 11, status: "completed", conclusion: "timed_out", html_url: "u" }];
+      expect((await provider.latestWorkflowRun(repo, "preview.yml"))?.conclusion).toBe("failure");
+
+      await provider.deleteEnvironment(repo, "preview");
+      await provider.deleteEnvironment(repo, "preview");
+      expect(api.environments.size).toBe(0);
+    });
+
+    test("the numeric IDs GitHub may use in OIDC subjects", async () => {
+      const { provider } = world();
+      await provider.createRepo("alice", "ids");
+      const ids = await provider.repoIds({ owner: "alice", name: "ids" });
+      expect(ids.repoId).toBeGreaterThan(0);
+      expect(ids.ownerId).toBeGreaterThan(0);
+    });
+  });
+
   test("ProviderError is what callers see", async () => {
     const { provider } = world();
     await expect(provider.createRepo("locked", "z")).rejects.toBeInstanceOf(ProviderError);

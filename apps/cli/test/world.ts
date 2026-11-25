@@ -8,6 +8,7 @@ import type { CommandRunner } from "@mvpb/verify";
 import { FakeProvider, MemoryTokenStore, runGit, type GitResult, type Provider } from "@mvpb/providers-core";
 import { pollForToken, requestDeviceCode } from "@mvpb/provider-github";
 import { buildProgram } from "../src/program.js";
+import { FakeArm } from "./fakeArm.js";
 import type { Services } from "../src/services.js";
 import { DRAFT, put, validPlan, validSpec } from "./fixtures.js";
 
@@ -51,11 +52,15 @@ export interface World {
   /** What the user types when asked to confirm; undefined means no terminal. */
   answer: { value: string | undefined };
   gitLog: string[][];
+  /** The fake Azure used by the preview commands. */
+  arm: FakeArm;
   /** Controls the fake check runner and git rebase. */
   ci: { failUnit: boolean; ran: string[]; rebaseConflict: boolean; e2eTitles: string[] | undefined; auditFails: boolean };
   /** Write files into a repo folder and commit them on the current branch. */
   commit(dir: string, files: Record<string, string>, message?: string): void;
   run(...args: string[]): Promise<unknown>;
+  /** The fake services, for tests that build their own program. */
+  services(): Services;
   all(): string;
   last(): string;
   base(): string;
@@ -78,6 +83,7 @@ export function createWorld(): World {
     provider: new FakeProvider(),
     answer: { value: "approve" as string | undefined },
     gitLog: [] as string[][],
+    arm: new FakeArm(),
     ci: { failUnit: false, ran: [] as string[], rebaseConflict: false, e2eTitles: undefined as string[] | undefined, auditFails: false },
   };
   const pushedBranch = new Map<string, string>();
@@ -156,6 +162,8 @@ export function createWorld(): World {
     pollForToken,
     git: fakeGit,
     runCommand,
+    arm: w.arm,
+    sleep: async () => {},
   });
 
   const world: World = {
@@ -170,6 +178,7 @@ export function createWorld(): World {
     },
     run: (...args) =>
       buildProgram({ root, out: (l) => w.lines.push(l), services: services(), ask: async () => w.answer.value }).parseAsync(["node", "mvpb", ...args]),
+    services,
     all: () => w.lines.join("\n"),
     last: () => w.lines.at(-1)!,
     base: () => String(loadState(root).setup["openspecDir"]),

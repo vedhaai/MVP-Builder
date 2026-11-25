@@ -164,6 +164,7 @@ describe("engine", () => {
     const fail = await e.done("intake");
     expect(fail.ok).toBe(false);
     files.add(".mvpb/draft/product-spec.json");
+    files.add(".mvpb/draft/requirement.md");
     expect(await e.done("intake")).toEqual({ ok: true, next: "plan" });
     expect(await e.done("intake")).toMatchObject({ ok: false });
   });

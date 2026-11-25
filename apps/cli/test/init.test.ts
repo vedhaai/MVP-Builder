@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { loadState } from "@mvpb/core";
 import { buildProgram } from "../src/program.js";
+import { put, validSpec } from "./fixtures.js";
 
 let root: string;
 let lines: string[];
@@ -74,8 +75,7 @@ test("stub end to end: init, next, produce the output, done, next", async () => 
   expect(n).toMatchObject({ step: "intake", role: "interviewer" });
 
   for (const out of n.outputs as string[]) {
-    mkdirSync(join(root, out, ".."), { recursive: true });
-    writeFileSync(join(root, out), "{}");
+    put(root, out, out.endsWith("product-spec.json") ? validSpec : "Build a tracker.");
   }
   await run("done", "intake");
   expect(lines.at(-1)).toBe("OK. Next: plan");

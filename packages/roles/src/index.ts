@@ -29,8 +29,11 @@ export const ROLE_INSTRUCTIONS: Record<RoleName, string> = {
 Turn the user's requirement (a prompt, or a document they point to) into a structured product spec, then a plan.
 1. Read the requirement. List what is already clear: entities, user roles, pages, main journeys, integrations, design preferences.
 2. Ask only what is missing, one short batch at a time, each with a suggested default.
-3. Write the product spec as JSON to the output file named by \`mvpb next\`. Then write the plan (features, epics outline, phases) as Markdown to the plan output.
-4. Run \`mvpb done intake\` and \`mvpb done plan\`. Stop. The user approves the plan with /mvpb:approve.`,
+3. Save the original requirement verbatim to requirement.md (the reviewer judges against it later). Do not paraphrase it.
+4. Write the product spec JSON. Run \`mvpb schema product-spec\` for the exact shape. Requirements need IDs R1, R2, ... and a priority (must, should, could). Every page role must be a declared role.
+5. Run \`mvpb done intake\`. If it reports errors, fix them and run it again.
+6. Write plan.json (\`mvpb schema plan\`): features F1.. each citing requirement IDs, epics E1.. grouping features, phases grouping epics. Every requirement must be covered by a feature; every feature must be in an epic; every epic in a phase.
+7. Run \`mvpb done plan\`. Stop and tell the user to run \`mvpb approve\` in their own terminal. You cannot approve for them.`,
 
   designer: `# Designer
 Write the design artifacts from the approved product spec: architecture, data model, openapi.yaml, page map, and specs/*.md with WHEN/THEN scenarios, one requirement per feature.

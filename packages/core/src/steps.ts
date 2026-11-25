@@ -1,4 +1,5 @@
 import type { State, StepName } from "./schemas.js";
+import { parsePlan, parseSpec } from "./spec.js";
 
 export type Role =
   | "interviewer"
@@ -19,7 +20,22 @@ export interface StepDef {
   outputs: (base: string) => string[];
   /** Extra checks on state; returns what is missing. */
   requires?: (state: State) => string[];
+  /** Content checks on the outputs (schema, cross-references). Returns error messages. */
+  validate?: (read: (path: string) => string | undefined, base: string) => string[];
 }
+
+/** Files whose hash is recorded when the user approves; later changes are flagged by verify. */
+export const approvalFiles = (step: StepName, base: string): string[] =>
+  step === "approve"
+    ? [`${base}/requirement.md`, `${base}/product-spec.json`, `${base}/plan.json`]
+    : step === "design-approve"
+      ? [
+          `${base}/architecture.md`,
+          `${base}/data-model.md`,
+          `${base}/openapi.yaml`,
+          `${base}/page-map.md`,
+        ]
+      : [];
 
 /** Before a repo exists, drafts live in .mvpb/draft; setup moves the base to the spec location. */
 export const DRAFT_DIR = ".mvpb/draft";
@@ -38,18 +54,32 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
     step: "intake",
     role: "interviewer",
     description: "Read the requirement, ask only what is missing, write the product spec.",
-    outputs: (b) => [`${b}/product-spec.json`],
+    outputs: (b) => [`${b}/requirement.md`, `${b}/product-spec.json`],
+    validate: (read, b) => {
+      const errs: string[] = [];
+      if (!read(`${b}/requirement.md`)?.trim()) errs.push("requirement.md is empty");
+      const text = read(`${b}/product-spec.json`);
+      if (text !== undefined) errs.push(...parseSpec(text).errors);
+      return errs;
+    },
   },
   plan: {
     step: "plan",
     role: "interviewer",
     description: "Propose the product plan: features, epics outline, phases.",
-    outputs: (b) => [`${b}/plan.md`],
+    outputs: (b) => [`${b}/plan.json`],
+    validate: (read, b) => {
+      const s = read(`${b}/product-spec.json`);
+      const p = read(`${b}/plan.json`);
+      if (s === undefined || p === undefined) return [];
+      const spec = parseSpec(s).spec;
+      return spec ? parsePlan(p, spec).errors : ["product-spec.json is invalid"];
+    },
   },
   approve: {
     step: "approve",
     role: "user",
-    description: "User approves the plan.",
+    description: "The user approves the plan by running `mvpb approve` in their own terminal.",
     outputs: none,
   },
   setup: {
@@ -74,7 +104,7 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
   "design-approve": {
     step: "design-approve",
     role: "user",
-    description: "User approves the design artifacts.",
+    description: "The user approves the design by running `mvpb approve` in their own terminal.",
     outputs: none,
   },
   "plan-review": {

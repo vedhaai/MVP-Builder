@@ -6,4 +6,5 @@ export * from "./actions.js";
 export * from "./replan.js";
 export * from "./progress.js";
 export * from "./steps.js";
+export * from "./spec.js";
 export * from "./engine.js";

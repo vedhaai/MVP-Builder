@@ -50,11 +50,9 @@ ${LOOP}`,
   skill(
     "approve",
     "Approve the current plan or design",
-    `The user is approving. Run \`mvpb next --json\`.
-- If the step is \`approve\` or \`design-approve\`, run \`mvpb done <that step>\`, then continue with the core loop below.
-- Otherwise tell the user there is nothing to approve right now, and show \`mvpb status\`.
-
-${LOOP}`,
+`Approval is given by the user, not by you. Run \`mvpb next --json\` and look at the step.
+- If it is \`approve\` or \`design-approve\`: summarize what is about to be approved, then tell the user to run \`mvpb approve\` in their own terminal (it needs an interactive terminal, and you cannot run it for them). Do not try to work around this. After they have approved, they run /mvpb:continue.
+- Otherwise tell the user there is nothing to approve right now, and show \`mvpb status\`.`,
   ),
   skill(
     "continue",

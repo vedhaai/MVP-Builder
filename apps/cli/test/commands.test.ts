@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { newState, saveState } from "@mvpb/core";
 import { buildProgram } from "../src/program.js";
+import { put, validSpec } from "./fixtures.js";
 
 let root: string;
 let lines: string[];
@@ -31,9 +32,8 @@ test("next / done / status walk the first step", async () => {
   expect(lines.at(-1)).toContain("Missing");
   process.exitCode = undefined;
 
-  const f = join(root, ".mvpb/draft/product-spec.json");
-  mkdirSync(dirname(f), { recursive: true });
-  writeFileSync(f, "{}");
+  put(root, ".mvpb/draft/requirement.md", "Build a tracker.");
+  put(root, ".mvpb/draft/product-spec.json", validSpec);
   await run("done", "intake");
   expect(lines.at(-1)).toBe("OK. Next: plan");
 

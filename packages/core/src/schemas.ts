@@ -97,6 +97,7 @@ export const State = z.object({
   wavesReviewed: z.array(z.number().int()).default([]),
   finalReviewPassed: z.boolean().default(false),
   completed: z.boolean().default(false),
+  approvals: z.record(z.string(), z.object({ hash: z.string(), at: z.string() })).default({}),
   pauseReason: z.string().optional(),
 });
 export type State = z.infer<typeof State>;

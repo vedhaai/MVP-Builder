@@ -2,7 +2,7 @@ import { progressPercent } from "./progress.js";
 import { STEPS, type State, type Story, type StepName } from "./schemas.js";
 import { loadState, saveState } from "./state.js";
 import { ActionLog } from "./actions.js";
-import { STEP_DEFS, baseDir, type Role } from "./steps.js";
+import { STEP_DEFS, approvalFiles, baseDir, type Role } from "./steps.js";
 
 export const MAX_ATTEMPTS = 3;
 
@@ -14,6 +14,10 @@ export interface Measurement {
 /** Everything the engine needs from the outside world. Fakes implement it in tests. */
 export interface Ports {
   fileExists(workspaceRelativePath: string): boolean;
+  /** Workspace-relative text file, or undefined if missing. */
+  readFile?(workspaceRelativePath: string): string | undefined;
+  /** Stable hash over the given files' paths and contents. */
+  hashFiles?(workspaceRelativePaths: string[]): string;
   /** CLI-run checks for a story. The agent's own claims are never used. */
   measure?(story: Story): Promise<Measurement>;
   /** Provider and git lookups used by verify. */
@@ -190,12 +194,23 @@ export class Engine {
     if (state.step === "build") {
       return { ok: false, reason: "Build finishes story by story: mvpb done <story-id>" };
     }
+    if (state.step === "approve" || state.step === "design-approve") {
+      return {
+        ok: false,
+        reason: "Approval is given by the user. Ask them to run `mvpb approve` in their own terminal.",
+      };
+    }
     const def = STEP_DEFS[state.step];
+    const base = baseDir(state);
     const missing = [
-      ...def.outputs(baseDir(state)).filter((p) => !this.ports.fileExists(p)),
+      ...def.outputs(base).filter((p) => !this.ports.fileExists(p)),
       ...(def.requires?.(state) ?? []),
     ];
     if (missing.length > 0) return { ok: false, reason: "Missing outputs", missing };
+    if (def.validate && this.ports.readFile) {
+      const errors = def.validate(this.ports.readFile, base);
+      if (errors.length > 0) return { ok: false, reason: `Invalid output:\n- ${errors.join("\n- ")}` };
+    }
 
     const next = structuredClone(state);
     if (state.step === "final-review") next.finalReviewPassed = true;
@@ -238,6 +253,37 @@ export class Engine {
     return result.passed
       ? { ok: true, next: "build" }
       : { ok: false, reason: result.detail ?? "Checks failed" };
+  }
+
+  /**
+   * Record the user's approval of the plan or design and advance. The caller (the CLI)
+   * must have confirmed with a human; the hash lets verify detect later edits.
+   */
+  approve(): DoneResult {
+    const state = this.state;
+    if (state.step !== "approve" && state.step !== "design-approve") {
+      return { ok: false, reason: `Nothing to approve at step "${state.step}"` };
+    }
+    const files = approvalFiles(state.step, baseDir(state));
+    const missing = files.filter((p) => !this.ports.fileExists(p));
+    if (missing.length > 0) return { ok: false, reason: "Missing files", missing };
+    const next = structuredClone(state);
+    next.approvals[state.step] = {
+      hash: this.ports.hashFiles?.(files) ?? "",
+      at: new Date().toISOString(),
+    };
+    const nxt = STEPS[STEPS.indexOf(state.step) + 1]!;
+    next.step = nxt;
+    this.save(next);
+    return { ok: true, next: nxt };
+  }
+
+  /** What the user is about to approve (file list for display). */
+  approvalTarget(): { step: StepName; files: string[] } | undefined {
+    const s = this.state;
+    return s.step === "approve" || s.step === "design-approve"
+      ? { step: s.step, files: approvalFiles(s.step, baseDir(s)) }
+      : undefined;
   }
 
   /** Retry a blocked story with the user's guidance; the attempt counter resets. */
@@ -285,6 +331,14 @@ export class Engine {
     if (this.log.repair()) repaired.push("removed torn line from actions.jsonl");
 
     const state = this.state;
+    if (this.ports.hashFiles) {
+      for (const [step, rec] of Object.entries(state.approvals)) {
+        const files = approvalFiles(step as StepName, baseDir(state));
+        if (files.length && files.every((f) => this.ports.fileExists(f)) && this.ports.hashFiles(files) !== rec.hash) {
+          issues.push(`${step}: approved files changed after approval (${files.join(", ")})`);
+        }
+      }
+    }
     for (const s of Object.values(state.stories)) {
       if (["removed", "descoped", "split"].includes(s.status)) continue;
       if (s.externalId && this.ports.itemState) {

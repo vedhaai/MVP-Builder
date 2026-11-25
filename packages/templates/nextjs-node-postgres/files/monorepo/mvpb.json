@@ -1,6 +1,8 @@
 {
   "version": 1,
   "services": "docker compose up -d --wait",
+  "fresh": "docker compose down -v && docker compose up -d --wait",
+  "audit": "pnpm audit --audit-level high --prod",
   "env": { "DATABASE_URL": "postgres://postgres:postgres@localhost:5432/app_test" },
   "install": "pnpm install --frozen-lockfile",
   "lint": "pnpm lint",

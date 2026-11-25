@@ -166,14 +166,41 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
   "final-testing": {
     step: "final-testing",
     role: "tester",
-    description: "Write Playwright tests; the CLI runs them.",
+    description:
+      "Write Playwright tests (one per spec scenario, a role check per user type, an accessibility check per page). The CLI creates the story, runs everything on a fresh environment and writes test-report.json.",
     outputs: (b) => [`${b}/reports/test-report.json`],
   },
   "final-review": {
     step: "final-review",
     role: "reviewer",
-    description: "Final review with the traceability matrix.",
+    description:
+      "Final review against the original requirement and the CLI's traceability matrix (reports/traceability.json). Every requirement is covered by a story and a passing test, or descoped by the user.",
     outputs: (b) => [`${b}/reviews/review-final.json`],
+    validate: (io, b) => {
+      const spec = specOf(io, b);
+      const text = io.read(`${b}/reviews/review-final.json`);
+      const matrix = io.read(`${b}/reports/traceability.json`);
+      if (!spec || text === undefined) return [];
+      if (matrix === undefined) return ["reports/traceability.json is missing: run `mvpb test final` first, it writes the matrix"];
+      let rows: { requirementId: string; status: string }[] = [];
+      try {
+        rows = JSON.parse(matrix) as typeof rows;
+      } catch {
+        return ["reports/traceability.json is not valid JSON"];
+      }
+      const errors = parseReview(text, {
+        checkpoint: "final",
+        requirementIds: spec.requirements.map((r) => r.id),
+        measuredCovered: rows.filter((r) => r.status === "covered").map((r) => r.requirementId),
+      }).errors;
+      const verdict = (JSON.parse(text) as { verdict?: string }).verdict;
+      const missing = rows.filter((r) => r.status === "missing").map((r) => r.requirementId);
+      if (verdict !== "fail" && missing.length > 0) {
+        errors.push(`the traceability matrix still has requirements without a passing test (${missing.join(", ")}), so the verdict cannot be a pass`);
+      }
+      // a requirement the user descoped must be reported as descoped, never as covered
+      return errors;
+    },
   },
   handover: {
     step: "handover",

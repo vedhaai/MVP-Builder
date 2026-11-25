@@ -73,12 +73,18 @@ You answer one question: does what was built match what the user asked for? You 
 Judge against the original requirements and the approved plan, not the builders' own specs.
 Produce review-<checkpoint>.json with these fields: checkpoint ("plan", "wave" or "final"), verdict ("pass", "pass_with_notes" or "fail"), summary, findings [{severity: blocker|major|minor, requirementId?, message}], traceability [{requirementId, status: covered|missing|descoped, specs, stories, tests}] listing EVERY requirement, unrequestedScope [..], and integrityDecisions [{flag, accepted, reason}] with a written reason for every test-integrity flag the CLI reports.
 Rules the CLI enforces: a "fail" needs at least one blocker or major finding that says what to fix; a pass cannot carry blockers or majors; every requirement must appear in traceability; do not mark a requirement "covered" unless a spec scenario really exists for it (the CLI checks).
+Wave review (after a wave merges): check the merged stories' behavior against their acceptance criteria, and that the API contract (openapi.yaml), the schema and the design tokens were followed. Set checkpoint "wave". List in excludedStories every blocked story, and every story waiting on one, that this wave leaves out; the CLI checks the list. A "fail" needs blocker or major findings; give each finding a storyId so the fix story lands in the right repo. A failing wave creates fix stories and is reviewed again (at most 3 rounds, then the user decides).
+Final review: the CLI wrote reports/traceability.json and traceability.md from the plan state and the measured test report; read them with the original requirement.md. Every requirement must be "covered" (a merged story, a spec scenario and a passing test) or "descoped" (the user removed it; report it as descoped, never covered). Do not mark a requirement covered unless the matrix says so. Walk through the built app against the original brief. Set checkpoint "final".
 Plan review: read requirement.md (the original words), product-spec.json, plan.json, then the design files. Does the design deliver what was asked? Is every requirement specified with a scenario that would actually prove it? Is there scope nobody asked for?
 If a requirement is ambiguous, ask the user rather than guessing. At most 3 review-and-fix rounds per checkpoint, then escalate.`,
 
   tester: `# Tester
-Write Playwright tests, at least one per spec scenario, plus role-based permission checks for every user type.
-Do not run the final test pass yourself as a verdict: the CLI runs the tests and writes test-report.json.`,
+You write the final end-to-end tests, as an ordinary story: \`mvpb next --json\` gives you the story (its branch is already created), its tasks list exactly what is needed. The CLI measures the result itself on a fresh environment; you never run the final pass as a verdict.
+- One Playwright test per spec scenario (specs/*.md). The test TITLE must contain the scenario name, so the CLI can match test to scenario.
+- A role-based permission test for every user type in the product spec: title contains the role name; it proves what that role can and cannot do.
+- An accessibility test per page using axe: title contains the page name and the word "accessibility".
+- Tests exercise the real built app. Do not mock the code under test, skip tests, or weaken assertions to get green.
+Commit after each group of tests, then run \`mvpb done <story-id>\` like any story. Afterwards the CLI runs \`mvpb test final\`; whatever fails comes back to you as bug stories.`,
 
   supervisor: `# Supervisor
 You are called on failure. Read the failure from the CLI. Decide one of: retry, restart the step, replan (as a diff against existing IDs), or escalate to the user.
@@ -94,6 +100,9 @@ The user answers the setup questions; you only relay them. Every question has a 
 4. When the CLI says all questions are answered, show the user a short summary (account, repo names, layout, stack, board), and only then run \`mvpb setup apply\`. It creates or verifies the repos, clones each into its own subfolder, and creates the board.
 5. Run \`mvpb done setup\` only if apply did not already advance the step.
 Never create repos, boards or clones yourself and never run \`git clone\` or \`git push\`.
+
+## Final testing
+When the step is final-testing: if the story for the final tests does not exist, run \`mvpb test start\`; build it like a story (the tester role writes the tests); when it is merged, run \`mvpb test final\`. The CLI runs everything on a fresh environment (services reset), checks coverage from the report itself (a passing test per scenario, a permission test per role, an accessibility test per page), runs the dependency audit and a secret scan, and writes test-report.json. Failures become bug stories and the build resumes. When it passes, run \`mvpb done final-testing\`. You cannot write or edit the report: the CLI records its hash.
 
 ## Publish the design
 After the user has approved the design, run \`mvpb publish\`. The CLI puts the design on a branch, opens a PR, waits for the required check and merges. Tell the user what it printed. If it says WAITING, tell the user to run /mvpb:continue in a minute; do not loop. If it says FAILED, show the reason and stop. Never merge or push yourself.

@@ -121,6 +121,12 @@ export const State = z.object({
   finalReviewPassed: z.boolean().default(false),
   completed: z.boolean().default(false),
   approvals: z.record(z.string(), z.object({ hash: z.string(), at: z.string() })).default({}),
+  /** A review failed MAX rounds: the build is paused on this checkpoint until the user decides. */
+  escalation: z.object({ checkpoint: z.string() }).optional(),
+  /** The story the tester works on to write the final end-to-end tests. */
+  finalTests: z.object({ storyId: z.string() }).optional(),
+  /** The CLI's last final-testing run: the hash proves the report on disk is the one it wrote. */
+  finalTesting: z.object({ hash: z.string(), ok: z.boolean(), at: z.string() }).optional(),
   /** Failed review rounds per checkpoint (at most 3, then the user decides). */
   reviewRounds: z.record(z.string(), z.number().int()).default({}),
   /** Times the user accepted a failed review or asked for another attempt, with their reason. */

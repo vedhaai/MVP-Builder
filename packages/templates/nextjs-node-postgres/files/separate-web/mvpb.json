@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "audit": "pnpm audit --audit-level high --prod",
   "install": "pnpm install --frozen-lockfile",
   "lint": "pnpm lint",
   "typecheck": "pnpm typecheck",

@@ -62,7 +62,11 @@ async function finish(id: string) {
 }
 
 const wave = async (n: number) => {
-  put(w.root, `${w.base()}/reviews/review-wave-${n}.json`, { checkpoint: "wave", verdict: "pass" });
+  // a wave review records the blocked stories (and those waiting on them) that it leaves out
+  const excludedStories = Object.values(loadState(w.root).stories)
+    .filter((s) => s.wave === n && !["merged", "descoped", "removed", "split"].includes(s.status))
+    .map((s) => s.id);
+  put(w.root, `${w.base()}/reviews/review-wave-${n}.json`, { checkpoint: "wave", verdict: "pass", summary: `Wave ${n} reviewed.`, excludedStories });
   await w.run("done", "wave-review", "--wave", String(n));
 };
 

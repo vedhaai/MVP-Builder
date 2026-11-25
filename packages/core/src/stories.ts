@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { PlannedStory } from "./schemas.js";
+import { PlannedStory, type Story } from "./schemas.js";
 import type { ProductSpec } from "./spec.js";
 
 export const StoriesFile = z.object({ stories: z.array(PlannedStory).min(1) });
@@ -47,4 +47,39 @@ export function parseStories(text: string, spec: ProductSpec, layout: string): {
   const covered = new Set(stories.flatMap((s) => s.requirements));
   for (const q of reqIds) if (!covered.has(q)) errors.push(`requirement ${q} is not covered by any story`);
   return errors.length ? { errors } : { planned: stories, errors: [] };
+}
+
+export interface FindingLike {
+  severity: string;
+  requirementId?: string | undefined;
+  storyId?: string | undefined;
+  message: string;
+}
+
+/**
+ * A failed review or final test sends work back as linked work items: one fix story per blocker or
+ * major finding. The repo comes from the story the finding names, else from the story most recently
+ * merged, else the first repo of the layout.
+ */
+export function fixStoriesFromFindings(
+  findings: FindingLike[],
+  stories: Record<string, Story>,
+  opts: { wave: number; label: string; layout: string },
+): PlannedStory[] {
+  const fallback = repoRolesFor(opts.layout).slice(0, 1);
+  return findings
+    .filter((f) => f.severity !== "minor")
+    .map((f, i) => {
+      const about = f.storyId ? stories[f.storyId] : undefined;
+      return {
+        key: `fix-${i + 1}`,
+        title: `Fix: ${f.message.replace(/\s+/g, " ").slice(0, 70)}`,
+        acceptance: [f.message, ...(f.storyId ? [`Raised against ${f.storyId} (${opts.label})`] : [`Raised in ${opts.label}`])],
+        dependsOn: [],
+        repos: about?.repos.length ? about.repos : fallback,
+        points: 2,
+        wave: opts.wave,
+        requirements: f.requirementId ? [f.requirementId] : [],
+      };
+    });
 }

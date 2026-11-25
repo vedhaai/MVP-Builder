@@ -257,8 +257,11 @@ describe("engine", () => {
 
   test("full run reaches complete; 100% only after final review", async () => {
     saveState(root, buildState([planned("a")], "final-testing"));
-    const e = new Engine(root, ports());
+    const e = new Engine(root, { ...ports(), hashFiles: (paths) => paths.join("|") });
     files.add("spec/reports/test-report.json");
+    // the agent cannot pass final testing by writing a report: the CLI must have recorded its own run
+    expect((await e.done("final-testing")).ok).toBe(false);
+    e.recordFinalTesting({ hash: "spec/reports/test-report.json", ok: true });
     await e.done("final-testing");
     expect(e.status().percent).toBeLessThan(100);
     files.add("spec/reviews/review-final.json");

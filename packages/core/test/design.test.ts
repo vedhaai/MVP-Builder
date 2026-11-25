@@ -229,7 +229,7 @@ describe("plan-review rounds", () => {
     expect(e.state).toMatchObject({ step: "design", reviewRounds: { plan: 0 } });
     expect(e.state.reviewDecisions.at(-1)).toMatchObject({ action: "retry", note: "simplify R2" });
 
-    saveState(root, { ...e.state, step: "plan-review", pauseReason: "x" });
+    saveState(root, { ...e.state, step: "plan-review", pauseReason: "x", escalation: { checkpoint: "plan" } });
     e.overrideReview("good enough for an MVP");
     expect(e.state.step).toBe("design-approve");
     expect(e.state.reviewDecisions.at(-1)).toMatchObject({ action: "override" });

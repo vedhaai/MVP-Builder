@@ -45,6 +45,18 @@ export function importPlan(state: State, planned: PlannedStory[]): State {
   return next;
 }
 
+/**
+ * Append stories to an existing plan (fix stories from a failed review, bug stories from final
+ * testing, the final end-to-end test story). Temporary keys in, CLI IDs out; dependencies may
+ * name existing IDs. Unlike a replan this changes no requirements, so it needs no approval.
+ */
+export function addStories(state: State, planned: PlannedStory[], extra: Partial<Story> = {}): { state: State; ids: string[] } {
+  const next = structuredClone(state);
+  const ids = assignIds(next, planned, extra);
+  assertAcyclic(next);
+  return { state: next, ids };
+}
+
 export function requiresScopeApproval(ops: ReplanOp[]): boolean {
   return ops.some(
     (o) =>

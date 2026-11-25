@@ -52,7 +52,7 @@ export interface World {
   answer: { value: string | undefined };
   gitLog: string[][];
   /** Controls the fake check runner and git rebase. */
-  ci: { failUnit: boolean; ran: string[]; rebaseConflict: boolean };
+  ci: { failUnit: boolean; ran: string[]; rebaseConflict: boolean; e2eTitles: string[] | undefined; auditFails: boolean };
   /** Write files into a repo folder and commit them on the current branch. */
   commit(dir: string, files: Record<string, string>, message?: string): void;
   run(...args: string[]): Promise<unknown>;
@@ -78,7 +78,7 @@ export function createWorld(): World {
     provider: new FakeProvider(),
     answer: { value: "approve" as string | undefined },
     gitLog: [] as string[][],
-    ci: { failUnit: false, ran: [] as string[], rebaseConflict: false },
+    ci: { failUnit: false, ran: [] as string[], rebaseConflict: false, e2eTitles: undefined as string[] | undefined, auditFails: false },
   };
   const pushedBranch = new Map<string, string>();
 
@@ -98,8 +98,20 @@ export function createWorld(): World {
       }
       if (!existsSync(join(cwd, "apps"))) write(".mvpb-results/unit.json", unit(w.ci.failUnit ? 2 : 0));
     }
+    if (command.startsWith("pnpm audit")) {
+      return w.ci.auditFails ? { code: 1, output: "1 high severity vulnerability: left-pad" } : { code: 0, output: "No known vulnerabilities found" };
+    }
     if (command.includes("pnpm e2e")) {
-      const e2e = JSON.stringify({ stats: { expected: 6, unexpected: 0, skipped: 0, flaky: 0 } });
+      // a Playwright JSON report. A title starting with "!" is a failing test.
+      const titles = w.ci.e2eTitles ?? ["smoke"];
+      const specs = titles.map((raw) => {
+        const failing = raw.startsWith("!");
+        return { title: failing ? raw.slice(1) : raw, tests: [{ status: failing ? "unexpected" : "expected" }] };
+      });
+      const e2e = JSON.stringify({
+        stats: { expected: specs.filter((s) => s.tests[0]!.status === "expected").length, unexpected: specs.filter((s) => s.tests[0]!.status === "unexpected").length, skipped: 0, flaky: 0 },
+        suites: [{ title: "final.spec.ts", specs }],
+      });
       if (existsSync(join(cwd, "apps"))) write("apps/web/.mvpb-results/e2e.json", e2e);
       else write(".mvpb-results/e2e.json", e2e);
     }

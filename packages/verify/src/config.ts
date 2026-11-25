@@ -22,6 +22,10 @@ export const MvpbConfig = z.object({
   version: z.literal(1),
   /** Local services (for example a database); skipped in CI, which provides its own. */
   services: z.string().min(1).optional(),
+  /** Throws away local state (database volumes) and starts services again: a fresh environment. */
+  fresh: z.string().min(1).optional(),
+  /** Dependency audit; fails the final test run on high-severity findings. */
+  audit: z.string().min(1).optional(),
   env: z.record(z.string(), z.string()).default({}),
   install: z.string().min(1),
   lint: z.string().min(1),

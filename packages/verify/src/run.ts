@@ -72,6 +72,10 @@ export interface RunOptions {
   /** Start local services (docker compose). Off in CI, which provides its own. */
   withServices?: boolean;
   skipE2e?: boolean;
+  /** Reset local services first (down with volumes, then up): the final test run starts clean. */
+  fresh?: boolean;
+  /** Run only these steps (install is always needed before the others). */
+  only?: ("install" | "lint" | "typecheck" | "unit" | "e2e")[];
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
 }
@@ -141,13 +145,15 @@ export async function runChecks(config: MvpbConfig, opts: RunOptions): Promise<C
     return step.ok;
   }
 
+  const want = (s: NonNullable<RunOptions["only"]>[number]) => !opts.only || opts.only.includes(s);
   const ok =
+    (!opts.fresh || !config.fresh || (await exec("fresh environment", config.fresh)).ok) &&
     (!opts.withServices || !config.services || (await exec("services", config.services)).ok) &&
     (await exec("install", config.install)).ok &&
-    (await exec("lint", config.lint)).ok &&
-    (await exec("typecheck", config.typecheck)).ok &&
-    (await testStep("unit", config.unit)) &&
-    (opts.skipE2e || !config.e2e || (await testStep("e2e", config.e2e)));
+    (!want("lint") || (await exec("lint", config.lint)).ok) &&
+    (!want("typecheck") || (await exec("typecheck", config.typecheck)).ok) &&
+    (!want("unit") || (await testStep("unit", config.unit))) &&
+    (!want("e2e") || opts.skipE2e || !config.e2e || (await testStep("e2e", config.e2e)));
 
   return { ok, steps, tests };
 }

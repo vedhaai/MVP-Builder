@@ -11,6 +11,8 @@ export const Review = z.object({
       z.object({
         severity: z.enum(["blocker", "major", "minor"]),
         requirementId: z.string().optional(),
+        /** The story the finding is about, so the fix story lands in the right repo. */
+        storyId: z.string().optional(),
         message: z.string().min(1),
       }),
     )
@@ -27,6 +29,8 @@ export const Review = z.object({
       }),
     )
     .default([]),
+  /** Wave review: blocked stories (and what waits on them) left out of this wave. */
+  excludedStories: z.array(z.string()).default([]),
   /** Scope nobody asked for. */
   unrequestedScope: z.array(z.string()).default([]),
   /** One written decision per test-integrity flag the CLI raised (build checkpoints). */

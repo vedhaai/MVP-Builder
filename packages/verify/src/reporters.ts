@@ -37,3 +37,37 @@ export function parsePlaywrightJson(text: string): Counts {
 export function parseReport(spec: ReportSpec, text: string): Counts {
   return spec.format === "vitest-json" ? parseVitestJson(text) : parsePlaywrightJson(text);
 }
+
+export interface TestResult {
+  title: string;
+  /** passed (expected), failed, or skipped. A flaky test passed on retry and counts as passed. */
+  status: "passed" | "failed" | "skipped";
+}
+
+interface PwSuite {
+  title?: string;
+  specs?: { title: string; tests?: { status?: string; results?: { status?: string }[] }[] }[];
+  suites?: PwSuite[];
+}
+
+/** Every test in a Playwright JSON report, with the full title (describe blocks included). */
+export function playwrightTests(text: string): TestResult[] {
+  const out: TestResult[] = [];
+  const walk = (s: PwSuite, trail: string[]) => {
+    const here = s.title && !/\.(spec|test)\.[cm]?[jt]sx?$/.test(s.title) ? [...trail, s.title] : trail;
+    for (const spec of s.specs ?? []) {
+      const tests = spec.tests ?? [];
+      const statuses = tests.map((t) => t.status ?? "");
+      const status: TestResult["status"] = statuses.some((x) => x === "unexpected")
+        ? "failed"
+        : statuses.length > 0 && statuses.every((x) => x === "skipped")
+          ? "skipped"
+          : "passed";
+      out.push({ title: [...here, spec.title].join(" > "), status });
+    }
+    for (const child of s.suites ?? []) walk(child, here);
+  };
+  const root = JSON.parse(text) as PwSuite;
+  for (const s of root.suites ?? []) walk(s, []);
+  return out;
+}

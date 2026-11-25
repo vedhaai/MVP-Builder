@@ -8,6 +8,7 @@ import {
   type Permission,
   type Provider,
   type ProtectResult,
+  type PullRequest,
   type Repo,
   type RepoRef,
   type RetryOptions,
@@ -34,12 +35,20 @@ function mapError(e: unknown): unknown {
   if (err.status === 401) return new ProviderError("auth", "GitHub rejected the token. Run mvpb login github.");
   if (err.status === 403) return new ProviderError("forbidden", msg);
   if (err.status === 404) return new ProviderError("not_found", msg);
-  if (err.status === 409 || err.status === 422) return new ProviderError("conflict", msg);
+  // 405 is how a merge is refused while required checks are not passing
+  if (err.status === 409 || err.status === 422 || err.status === 405) return new ProviderError("conflict", msg);
   if (err.status >= 500) return new ProviderError("unavailable", msg);
   return e;
 }
 
 const gh = (r: RepoRef) => ({ owner: r.owner, repo: r.name });
+
+/** GitHub check run status and conclusion -> the single state the rest of MVP Builder uses. */
+export function runState(status: string, conclusion: string | null): CheckState {
+  if (status !== "completed") return "pending";
+  if (conclusion === "success" || conclusion === "neutral" || conclusion === "skipped") return "success";
+  return "failure";
+}
 
 export interface GitHubOptions {
   token: string;
@@ -250,11 +259,62 @@ export class GitHubProvider implements Provider {
     );
   }
 
+  /**
+   * Commit statuses (what mvpb/checks posts) and check runs (what GitHub Actions reports; the
+   * run's name is the job name). Both count; a check run overrides a status of the same name.
+   */
   async getStatuses(repo: RepoRef, sha: string): Promise<Record<string, CheckState>> {
     const list = await this.call(() => this.octokit.paginate(this.octokit.rest.repos.listCommitStatusesForRef, { ...gh(repo), ref: sha, per_page: 100 }));
     const out: Record<string, CheckState> = {};
     // newest first: the first entry per context wins
     for (const s of list) if (!(s.context.toLowerCase() in out)) out[s.context.toLowerCase()] = s.state as CheckState;
+    const runs = await this.call(() => this.octokit.paginate(this.octokit.rest.checks.listForRef, { ...gh(repo), ref: sha, per_page: 100 }));
+    const seen = new Set<string>();
+    for (const r of runs) {
+      const name = r.name.toLowerCase();
+      if (seen.has(name)) continue; // newest first
+      seen.add(name);
+      out[name] = runState(r.status, r.conclusion);
+    }
     return out;
+  }
+
+  private toPr(d: { number: number; html_url: string; state: string; merged?: boolean; merged_at?: string | null; head: { ref: string; sha: string }; base: { ref: string } }): PullRequest {
+    const merged = d.merged === true || !!d.merged_at;
+    return {
+      number: d.number,
+      url: d.html_url,
+      state: merged ? "merged" : d.state === "open" ? "open" : "closed",
+      headBranch: d.head.ref,
+      baseBranch: d.base.ref,
+      headSha: d.head.sha,
+    };
+  }
+
+  async createPullRequest(repo: RepoRef, i: { head: string; base: string; title: string; body: string }): Promise<PullRequest> {
+    const { data } = await this.call(() => this.octokit.rest.pulls.create({ ...gh(repo), head: i.head, base: i.base, title: i.title, body: i.body }));
+    return this.toPr(data);
+  }
+
+  async getPullRequest(repo: RepoRef, number: number): Promise<PullRequest | undefined> {
+    try {
+      const { data } = await this.call(() => this.octokit.rest.pulls.get({ ...gh(repo), pull_number: number }));
+      return this.toPr(data);
+    } catch (e) {
+      if (e instanceof ProviderError && e.code === "not_found") return undefined;
+      throw e;
+    }
+  }
+
+  async findOpenPullRequest(repo: RepoRef, headBranch: string): Promise<PullRequest | undefined> {
+    const { data } = await this.call(() =>
+      this.octokit.rest.pulls.list({ ...gh(repo), state: "open", head: `${repo.owner}:${headBranch}`, per_page: 5 }),
+    );
+    const first = data[0];
+    return first ? this.toPr(first) : undefined;
+  }
+
+  async mergePullRequest(repo: RepoRef, number: number): Promise<void> {
+    await this.call(() => this.octokit.rest.pulls.merge({ ...gh(repo), pull_number: number, merge_method: "squash" }));
   }
 }

@@ -23,6 +23,7 @@ runProviderContract("in-memory fake", async () => {
     org: "acme",
     lockedOrg: "locked",
     markPushed: (owner, name) => provider.markPushed({ owner, name }),
+    pushBranch: (owner, name, branch) => provider.pushBranch({ owner, name }, branch),
   };
 });
 

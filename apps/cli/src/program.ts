@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
@@ -20,6 +20,7 @@ import { redact, runGit } from "@mvpb/providers-core";
 import { parseGitHubRemote } from "@mvpb/provider-github";
 import { parseMvpbConfig, runChecks, summarize } from "@mvpb/verify";
 import { requiredCheckContext } from "./scaffold.js";
+import { publishDesign } from "./publish.js";
 import { applySetup, answersFrom, gatherFacts, SETUP_KEYS } from "./setup.js";
 import { initWorkspace } from "./init.js";
 import { pushBranch } from "./push.js";
@@ -37,6 +38,16 @@ export interface CliContext {
   ask?: (prompt: string) => Promise<string | undefined>;
   /** Keychain, network and git. Defaults are real; tests inject fakes. */
   services?: Services;
+}
+
+/** Relative paths of every file under a directory (recursive); [] if it does not exist. */
+function listFilesUnder(dir: string, prefix = ""): string[] {
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir).flatMap((name) => {
+    const abs = join(dir, name);
+    const rel = prefix ? `${prefix}/${name}` : name;
+    return statSync(abs).isDirectory() ? listFilesUnder(abs, rel) : [rel];
+  });
 }
 
 async function askOnTerminal(prompt: string): Promise<string | undefined> {
@@ -58,13 +69,16 @@ function engineFor(ctx: CliContext): Engine {
   return new Engine(ctx.root, {
     fileExists: (p) => existsSync(join(ctx.root, p)),
     readFile: readIfExists,
+    listFiles: (dir) => listFilesUnder(join(ctx.root, dir)),
+    moveFile: (from, to) => renameSync(join(ctx.root, from), join(ctx.root, to)),
     // hash by path relative to the base folder, so moving drafts into openspec/ keeps approvals valid
     hashFiles: (paths, base) => {
       const h = createHash("sha256");
       for (const p of [...paths].sort()) {
         h.update(p.startsWith(`${base}/`) ? p.slice(base.length + 1) : p)
           .update("|")
-          .update(readFileSync(join(ctx.root, p)));
+          // git may rewrite line endings on checkout (CRLF on Windows); that is not a content change
+          .update(readFileSync(join(ctx.root, p), "utf8").replace(/\r\n/g, "\n"));
       }
       return h.digest("hex");
     },
@@ -361,6 +375,56 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       );
     });
 
+  const review = program.command("review").description("Decide what happens after the plan review failed three times");
+
+  review
+    .command("retry")
+    .description("Give guidance and ask for another design attempt")
+    .requiredOption("--note <guidance>", "what the designer should do differently")
+    .action((o: { note: string }) => {
+      engineFor(ctx).retryReview(o.note);
+      ctx.out("Design reopened with your guidance. Run /mvpb:continue.");
+    });
+
+  review
+    .command("override")
+    .description("Accept the design although the reviewer rejected it. Must be run by the user in a terminal.")
+    .requiredOption("--note <reason>", "why the design is acceptable as it is")
+    .action(async (o: { note: string }) => {
+      const engine = engineFor(ctx);
+      const answer = await (ctx.ask ?? askOnTerminal)(`Type "override" to accept the design despite the failed reviews (${o.note}): `);
+      if (answer === undefined) {
+        ctx.out("Overriding a review needs an interactive terminal. Run this yourself in a terminal.");
+        process.exitCode = 1;
+        return;
+      }
+      if (answer.trim().toLowerCase() !== "override") {
+        ctx.out("Not overridden.");
+        process.exitCode = 1;
+        return;
+      }
+      engine.overrideReview(o.note);
+      ctx.out("Review overridden and recorded. Next: your design approval (mvpb approve).");
+    });
+
+  program
+    .command("publish")
+    .description("Put the approved design in the spec location through a PR, wait for checks, merge")
+    .action(async () => {
+      const s = svc();
+      const token = await s.store.get("github");
+      if (!token) throw new Error("Not signed in. Run: mvpb login github");
+      const r = await publishDesign({
+        root: ctx.root,
+        engine: engineFor(ctx),
+        provider: s.providerFor(token),
+        store: s.store,
+        git: s.git ?? runGit,
+      });
+      ctx.out(`${r.status.toUpperCase()}: ${r.detail}`);
+      if (r.status === "failed") process.exitCode = 1;
+    });
+
   program
     .command("approve")
     .description("Approve the plan or design. Must be run by the user in a terminal.")
@@ -385,6 +449,15 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
         ctx.out(renderPlanSummary(spec, plan));
       } else {
         ctx.out(`Design files to approve:\n${target.files.map((f) => `  ${f}`).join("\n")}`);
+        const reviewText = read(`${base}/reviews/review-plan.json`);
+        const decisions = engine.state.reviewDecisions.filter((d) => d.action === "override");
+        if (reviewText) {
+          const rv = JSON.parse(reviewText) as { verdict: string; summary: string; findings?: { severity: string; message: string }[]; unrequestedScope?: string[] };
+          ctx.out(`\nReviewer verdict: ${rv.verdict}\n${rv.summary}`);
+          for (const f of rv.findings ?? []) ctx.out(`  [${f.severity}] ${f.message}`);
+          for (const s of rv.unrequestedScope ?? []) ctx.out(`  [scope nobody asked for] ${s}`);
+        }
+        for (const d of decisions) ctx.out(`\nNOTE: you overrode a failing plan review (${d.note}).`);
       }
       const what = target.step === "approve" ? "plan" : "design";
       const answer = await (ctx.ask ?? askOnTerminal)(`\nType "approve" to approve the ${what}: `);

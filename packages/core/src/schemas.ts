@@ -6,8 +6,10 @@ export const STEPS = [
   "approve",
   "setup",
   "design",
-  "design-approve",
+  // the reviewer sees the design before the user does
   "plan-review",
+  "design-approve",
+  "publish-design",
   "stories",
   "build",
   "wave-review",
@@ -98,6 +100,12 @@ export const State = z.object({
   finalReviewPassed: z.boolean().default(false),
   completed: z.boolean().default(false),
   approvals: z.record(z.string(), z.object({ hash: z.string(), at: z.string() })).default({}),
+  /** Failed review rounds per checkpoint (at most 3, then the user decides). */
+  reviewRounds: z.record(z.string(), z.number().int()).default({}),
+  /** Times the user accepted a failed review or asked for another attempt, with their reason. */
+  reviewDecisions: z
+    .array(z.object({ checkpoint: z.string(), action: z.enum(["override", "retry"]), note: z.string(), at: z.string() }))
+    .default([]),
   pauseReason: z.string().optional(),
 });
 export type State = z.infer<typeof State>;

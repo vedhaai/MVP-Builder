@@ -33,6 +33,7 @@ export class FakeGithubApi {
   readonly projects: { ownerId: string; title: string; repositoryId: string | null }[] = [];
   readonly protections: { kind: string; repo: string; checks: string[] }[] = [];
   private statuses = new Map<string, { context: string; state: string }[]>();
+  // (pull requests, branches and check runs are declared further down)
   private limited = false;
   private outagesLeft: number;
   readonly user: string;
@@ -51,6 +52,31 @@ export class FakeGithubApi {
     this.rateLimitOnce = o.rateLimitOnce ?? false;
     this.outagesLeft = o.outages ?? 0;
     this.token = o.token ?? "gho_" + "t".repeat(36);
+  }
+
+  private branches = new Map<string, string>();
+  private prs = new Map<string, { number: number; state: string; merged: boolean; head: { ref: string; sha: string }; base: { ref: string } }[]>();
+  private checkRuns = new Map<string, { name: string; status: string; conclusion: string | null }[]>();
+
+  /** Test hook: a branch now exists on the remote; returns its head commit. */
+  pushBranch(owner: string, name: string, branch: string): string {
+    const sha = `sha${this.branches.size + 1}${branch.replace(/\W/g, "")}`;
+    this.branches.set(`${owner}/${name}#${branch}`, sha);
+    return sha;
+  }
+
+  /** Test hook: what GitHub Actions reports for a commit. */
+  addCheckRun(owner: string, name: string, sha: string, run: { name: string; status: string; conclusion: string | null }) {
+    const k = `${owner}/${name}@${sha}`;
+    this.checkRuns.set(k, [run, ...(this.checkRuns.get(k) ?? [])]);
+  }
+
+  private prJson(owner: string, name: string, p: { number: number; state: string; merged: boolean; head: { ref: string; sha: string }; base: { ref: string } }) {
+    return { number: p.number, html_url: `https://github.com/${owner}/${name}/pull/${p.number}`, state: p.state, merged: p.merged, head: p.head, base: p.base };
+  }
+
+  private requiredChecksFor(repo: string): string[] {
+    return this.protections.filter((p) => p.repo === repo).flatMap((p) => p.checks);
   }
 
   markPushed(owner: string, name: string) {
@@ -75,7 +101,10 @@ export class FakeGithubApi {
       return json(429, { message: "rate limit" }, { "retry-after": "1" });
     }
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, any>) : {};
-    return this.route(method, url.pathname, url.searchParams, body);
+    const res = this.route(method, url.pathname, url.searchParams, body);
+    // a hand-built Response has no url; octokit's paginate reads it for list endpoints that wrap arrays
+    Object.defineProperty(res, "url", { value: url.href });
+    return res;
   };
 
   private repoJson(r: Repo) {
@@ -157,6 +186,51 @@ export class FakeGithubApi {
       const list = this.statuses.get(`${m[1]}/${m[2]}@${m[3]}`) ?? [];
       void q;
       return json(200, list.map((s, i) => ({ id: i, context: s.context, state: s.state })));
+    }
+    if (method === "GET" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/commits\/([^/]+)\/check-runs$/))) {
+      const runs = this.checkRuns.get(`${m[1]}/${m[2]}@${m[3]}`) ?? [];
+      return json(200, { total_count: runs.length, check_runs: runs });
+    }
+    if (method === "POST" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls$/))) {
+      const key = `${m[1]}/${m[2]}`;
+      if (!this.repos.has(key)) return json(404, { message: "Not Found" });
+      const sha = this.branches.get(`${key}#${body["head"]}`);
+      if (!sha) return json(422, { message: "Validation Failed", errors: [{ message: `head branch ${body["head"]} does not exist` }] });
+      const list = this.prs.get(key) ?? [];
+      if (list.some((p) => p.state === "open" && p.head.ref === body["head"])) {
+        return json(422, { message: "Validation Failed", errors: [{ message: "A pull request already exists" }] });
+      }
+      const pr = { number: list.length + 1, state: "open", merged: false, head: { ref: body["head"], sha }, base: { ref: body["base"] } };
+      this.prs.set(key, [...list, pr]);
+      return json(201, this.prJson(m[1]!, m[2]!, pr));
+    }
+    if (method === "GET" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls$/))) {
+      const key = `${m[1]}/${m[2]}`;
+      if (!this.repos.has(key)) return json(404, { message: "Not Found" });
+      const head = (q.get("head") ?? "").split(":")[1];
+      const found = (this.prs.get(key) ?? []).filter((p) => p.state === (q.get("state") ?? "open") && (!head || p.head.ref === head));
+      return json(200, found.map((p) => this.prJson(m![1]!, m![2]!, p)));
+    }
+    if (method === "GET" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)$/))) {
+      const p = (this.prs.get(`${m[1]}/${m[2]}`) ?? []).find((x) => x.number === Number(m![3]));
+      return p ? json(200, this.prJson(m[1]!, m[2]!, p)) : json(404, { message: "Not Found" });
+    }
+    if (method === "PUT" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls\/(\d+)\/merge$/))) {
+      const key = `${m[1]}/${m[2]}`;
+      const p = (this.prs.get(key) ?? []).find((x) => x.number === Number(m![3]));
+      if (!p) return json(404, { message: "Not Found" });
+      if (p.state !== "open") return json(405, { message: "Pull Request is not mergeable" });
+      const statuses = this.statuses.get(`${key}@${p.head.sha}`) ?? [];
+      const runs = this.checkRuns.get(`${key}@${p.head.sha}`) ?? [];
+      for (const need of this.requiredChecksFor(key)) {
+        const s = statuses.find((x) => x.context.toLowerCase() === need.toLowerCase());
+        const r = runs.find((x) => x.name.toLowerCase() === need.toLowerCase());
+        const ok = r ? r.status === "completed" && r.conclusion === "success" : s?.state === "success";
+        if (!ok) return json(405, { message: `Required status check "${need}" is expected.` });
+      }
+      p.state = "closed";
+      p.merged = true;
+      return json(200, { merged: true });
     }
     if (method === "POST" && path === "/graphql") {
       const v = body["variables"] as { ownerId: string; title: string; repositoryId: string | null };

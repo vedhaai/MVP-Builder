@@ -6,6 +6,7 @@ import type {
   Permission,
   Provider,
   ProtectResult,
+  PullRequest,
   Repo,
   RepoRef,
 } from "./types.js";
@@ -23,6 +24,8 @@ export class FakeProvider implements Provider {
   private repos = new Map<string, Repo>();
   private statuses = new Map<string, { context: string; state: CheckState }[]>();
   private boards: BoardRef[] = [];
+  private branches = new Map<string, string>();
+  private prs = new Map<string, PullRequest[]>();
   readonly protectedRepos = new Map<string, string[]>();
   private readonly user: string;
   private readonly orgs: { login: string; canCreate: boolean }[];
@@ -93,6 +96,63 @@ export class FakeProvider implements Provider {
     }
     this.protectedRepos.set(`${repo.owner}/${repo.name}`, opts.requiredChecks ?? []);
     return { protected: true, method: "ruleset" };
+  }
+
+  /** Test helper: a branch now exists on the remote at a new commit. */
+  pushBranch(repo: RepoRef, branch: string): string {
+    const sha = `sha-${branch}-${this.branches.size + 1}`;
+    this.branches.set(`${repo.owner}/${repo.name}#${branch}`, sha);
+    return sha;
+  }
+
+  private list(repo: RepoRef): PullRequest[] {
+    const k = `${repo.owner}/${repo.name}`;
+    if (!this.repos.has(k)) throw new ProviderError("not_found", "repo not found");
+    if (!this.prs.has(k)) this.prs.set(k, []);
+    return this.prs.get(k)!;
+  }
+
+  async createPullRequest(repo: RepoRef, i: { head: string; base: string; title: string; body: string }): Promise<PullRequest> {
+    const list = this.list(repo);
+    const sha = this.branches.get(`${repo.owner}/${repo.name}#${i.head}`);
+    if (!sha) throw new ProviderError("conflict", `branch ${i.head} does not exist on the remote`);
+    if (list.some((p) => p.state === "open" && p.headBranch === i.head)) {
+      throw new ProviderError("conflict", "A pull request already exists for this branch");
+    }
+    const n = list.length + 1;
+    const pr: PullRequest = {
+      number: n,
+      url: `https://fake.test/${repo.owner}/${repo.name}/pull/${n}`,
+      state: "open",
+      headBranch: i.head,
+      baseBranch: i.base,
+      headSha: sha,
+    };
+    list.push(pr);
+    return structuredClone(pr);
+  }
+
+  async getPullRequest(repo: RepoRef, number: number) {
+    const p = this.list(repo).find((x) => x.number === number);
+    return p ? structuredClone(p) : undefined;
+  }
+
+  async findOpenPullRequest(repo: RepoRef, head: string) {
+    const p = this.list(repo).find((x) => x.state === "open" && x.headBranch === head);
+    return p ? structuredClone(p) : undefined;
+  }
+
+  async mergePullRequest(repo: RepoRef, number: number): Promise<void> {
+    const p = this.list(repo).find((x) => x.number === number);
+    if (!p) throw new ProviderError("not_found", "pull request not found");
+    if (p.state !== "open") throw new ProviderError("conflict", `pull request is ${p.state}`);
+    const required = this.protectedRepos.get(`${repo.owner}/${repo.name}`) ?? [];
+    const have = await this.getStatuses(repo, p.headSha);
+    const missing = required.filter((c) => have[c.toLowerCase()] !== "success");
+    if (missing.length) {
+      throw new ProviderError("conflict", `Required status checks are not passing: ${missing.join(", ")}`);
+    }
+    p.state = "merged";
   }
 
   async canCreateBoard(owner: string) {

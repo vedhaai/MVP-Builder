@@ -2,7 +2,7 @@
 import { describe, expect, test } from "vitest";
 import { runProviderContract } from "@mvpb/providers-core/contract";
 import { ProviderError } from "@mvpb/providers-core";
-import { DeviceFlowError, GitHubProvider, parseGitHubRemote, pollForToken, requestDeviceCode, type FetchLike } from "../src/index.js";
+import { DeviceFlowError, GitHubProvider, parseGitHubRemote, pollForToken, requestDeviceCode, runState, type FetchLike } from "../src/index.js";
 import { FakeGithubApi, type FakeApiOptions } from "./fakeApi.js";
 
 const noSleep = { sleep: async () => {} };
@@ -15,7 +15,14 @@ function world(opts: FakeApiOptions = {}) {
 
 runProviderContract("GitHub against a fake API", async () => {
   const { api, provider } = world();
-  return { provider, user: "alice", org: "acme", lockedOrg: "locked", markPushed: (o, n) => api.markPushed(o, n) };
+  return {
+    provider,
+    user: "alice",
+    org: "acme",
+    lockedOrg: "locked",
+    markPushed: (o, n) => api.markPushed(o, n),
+    pushBranch: (o, n, b) => api.pushBranch(o, n, b),
+  };
 });
 
 describe("GitHub provider specifics", () => {
@@ -84,6 +91,36 @@ describe("GitHub provider specifics", () => {
     };
     await new GitHubProvider({ token: api.token, fetch: spy, retry: noSleep }).createRepo("alice", "x");
     expect(urls.every((u) => !u.includes(api.token))).toBe(true);
+  });
+
+  test("GitHub Actions check runs count as statuses, by job name, and gate merges", async () => {
+    const { api, provider } = world();
+    const repo = { owner: "alice", name: "ci" };
+    await provider.createRepo(repo.owner, repo.name, { private: false });
+    api.markPushed(repo.owner, repo.name);
+    await provider.protectMain(repo, { requiredChecks: ["checks"] });
+    const sha = api.pushBranch(repo.owner, repo.name, "feature");
+    const pr = await provider.createPullRequest(repo, { head: "feature", base: "main", title: "t", body: "" });
+
+    expect(await provider.getStatuses(repo, sha)).toEqual({});
+    api.addCheckRun(repo.owner, repo.name, sha, { name: "checks", status: "in_progress", conclusion: null });
+    expect(await provider.getStatuses(repo, sha)).toEqual({ checks: "pending" });
+    await expect(provider.mergePullRequest(repo, pr.number)).rejects.toMatchObject({ code: "conflict" });
+
+    api.addCheckRun(repo.owner, repo.name, sha, { name: "checks", status: "completed", conclusion: "failure" });
+    expect(await provider.getStatuses(repo, sha)).toEqual({ checks: "failure" });
+    api.addCheckRun(repo.owner, repo.name, sha, { name: "checks", status: "completed", conclusion: "success" });
+    expect(await provider.getStatuses(repo, sha)).toEqual({ checks: "success" });
+
+    await provider.mergePullRequest(repo, pr.number);
+    expect((await provider.getPullRequest(repo, pr.number))?.state).toBe("merged");
+  });
+
+  test("a check run's conclusion maps to one state", () => {
+    expect(runState("queued", null)).toBe("pending");
+    expect(runState("completed", "success")).toBe("success");
+    expect(runState("completed", "skipped")).toBe("success");
+    for (const c of ["failure", "cancelled", "timed_out", "action_required"]) expect(runState("completed", c)).toBe("failure");
   });
 
   test("ProviderError is what callers see", async () => {

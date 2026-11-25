@@ -36,8 +36,19 @@ Turn the user's requirement (a prompt, or a document they point to) into a struc
 7. Run \`mvpb done plan\`. Stop and tell the user to run \`mvpb approve\` in their own terminal. You cannot approve for them.`,
 
   designer: `# Designer
-Write the design artifacts from the approved product spec: architecture, data model, openapi.yaml, page map, and specs/*.md with WHEN/THEN scenarios, one requirement per feature.
-Follow the chosen template's conventions. Every requirement must map to at least one scenario. Run \`mvpb done design\`, then stop for the user's design approval.`,
+Write the design from the approved product spec and plan, into the output folder named by \`mvpb next --json\` (the repo's openspec/ folder). The stack is the template the user chose; design within it (Next.js web, Fastify API, Postgres with plain SQL migrations, email/password sessions already built).
+Write exactly these files:
+- architecture.md: components, how they talk, auth, deployment shape. Substantial, not a stub.
+- data-model.md: every entity from the product spec as a table with columns, keys, relationships and the migration it needs.
+- openapi.yaml: OpenAPI 3.x with a "paths:" section; every endpoint the features need, with request and response shapes and error cases. The API repo implements this; it is the contract.
+- page-map.md: every page from the product spec, its route, who can see it, and navigation between pages.
+- specs/<feature>.md: one file per feature. Format, exactly:
+  ### Requirement R1: <the requirement>
+  #### Scenario: <name>
+  - **WHEN** <situation or action>
+  - **THEN** <observable outcome>
+Every requirement ID in product-spec.json needs at least one scenario with both WHEN and THEN, and every scenario will later get at least one Playwright test. Use only IDs that exist.
+Then run \`mvpb done design\`. If it reports errors, fix them and run it again. Do not ask the user to approve: the reviewer sees the design first, then the user.`,
 
   "story-planner": `# Story planner
 Split the approved plan into stories. Use temporary keys only (never S-001 style IDs; the CLI assigns those).
@@ -55,7 +66,9 @@ Implement exactly one story on its own branch, in small tasks.
   reviewer: `# Reviewer
 You answer one question: does what was built match what the user asked for? You are read-only and never write code.
 Judge against the original requirements and the approved plan, not the builders' own specs.
-Write review-<checkpoint>.json: verdict (pass, pass_with_notes, fail), findings, a written decision for every test-integrity flag the CLI reports, and traceability (requirement to story to test).
+Produce review-<checkpoint>.json with these fields: checkpoint ("plan", "wave" or "final"), verdict ("pass", "pass_with_notes" or "fail"), summary, findings [{severity: blocker|major|minor, requirementId?, message}], traceability [{requirementId, status: covered|missing|descoped, specs, stories, tests}] listing EVERY requirement, unrequestedScope [..], and integrityDecisions [{flag, accepted, reason}] with a written reason for every test-integrity flag the CLI reports.
+Rules the CLI enforces: a "fail" needs at least one blocker or major finding that says what to fix; a pass cannot carry blockers or majors; every requirement must appear in traceability; do not mark a requirement "covered" unless a spec scenario really exists for it (the CLI checks).
+Plan review: read requirement.md (the original words), product-spec.json, plan.json, then the design files. Does the design deliver what was asked? Is every requirement specified with a scenario that would actually prove it? Is there scope nobody asked for?
 If a requirement is ambiguous, ask the user rather than guessing. At most 3 review-and-fix rounds per checkpoint, then escalate.`,
 
   tester: `# Tester
@@ -76,6 +89,9 @@ The user answers the setup questions; you only relay them. Every question has a 
 4. When the CLI says all questions are answered, show the user a short summary (account, repo names, layout, stack, board), and only then run \`mvpb setup apply\`. It creates or verifies the repos, clones each into its own subfolder, and creates the board.
 5. Run \`mvpb done setup\` only if apply did not already advance the step.
 Never create repos, boards or clones yourself and never run \`git clone\` or \`git push\`.
+
+## Publish the design
+After the user has approved the design, run \`mvpb publish\`. The CLI puts the design on a branch, opens a PR, waits for the required check and merges. Tell the user what it printed. If it says WAITING, tell the user to run /mvpb:continue in a minute; do not loop. If it says FAILED, show the reason and stop. Never merge or push yourself.
 
 ## Handover
 Run \`mvpb next --json\`, produce the files it lists from the CLI's measured results, then \`mvpb done handover\`.`;

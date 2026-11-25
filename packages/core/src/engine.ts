@@ -3,6 +3,7 @@ import { STEPS, type State, type Story, type StepName } from "./schemas.js";
 import { loadState, saveState } from "./state.js";
 import { ActionLog } from "./actions.js";
 import { STEP_DEFS, approvalFiles, baseDir, type Role } from "./steps.js";
+import { MAX_REVIEW_ROUNDS } from "./review.js";
 
 export const MAX_ATTEMPTS = 3;
 
@@ -18,6 +19,10 @@ export interface Ports {
   readFile?(workspaceRelativePath: string): string | undefined;
   /** Stable hash over the given files' paths and contents. */
   hashFiles?(workspaceRelativePaths: string[], base: string): string;
+  /** Files under a workspace-relative directory (relative paths, recursive), or [] if missing. */
+  listFiles?(workspaceRelativeDir: string): string[];
+  /** Keep a superseded file (for example a failed review) under a new name. */
+  moveFile?(from: string, to: string): void;
   /** CLI-run checks for a story. The agent's own claims are never used. */
   measure?(story: Story): Promise<Measurement>;
   /** Provider and git lookups used by verify. */
@@ -85,6 +90,9 @@ export class Engine {
   next(): NextResult {
     const state = this.state;
     if (state.completed) return { kind: "complete" };
+    if (state.pauseReason && state.step === "plan-review") {
+      return { kind: "paused", reason: state.pauseReason };
+    }
     if (state.step !== "build") {
       const def = STEP_DEFS[state.step];
       return {
@@ -200,6 +208,12 @@ export class Engine {
         reason: "Approval is given by the user. Ask them to run `mvpb approve` in their own terminal.",
       };
     }
+    if (state.step === "publish-design") {
+      return { ok: false, reason: "Publishing is done by the CLI: run `mvpb publish`." };
+    }
+    if (state.step === "plan-review" && state.pauseReason) {
+      return { ok: false, reason: state.pauseReason };
+    }
     const def = STEP_DEFS[state.step];
     const base = baseDir(state);
     const missing = [
@@ -208,9 +222,11 @@ export class Engine {
     ];
     if (missing.length > 0) return { ok: false, reason: "Missing outputs", missing };
     if (def.validate && this.ports.readFile) {
-      const errors = def.validate(this.ports.readFile, base);
+      const errors = def.validate(this.io(), base);
       if (errors.length > 0) return { ok: false, reason: `Invalid output:\n- ${errors.join("\n- ")}` };
     }
+
+    if (state.step === "plan-review") return this.finishPlanReview(state, base);
 
     const next = structuredClone(state);
     if (state.step === "final-review") next.finalReviewPassed = true;
@@ -224,6 +240,78 @@ export class Engine {
     next.step = nxt;
     this.save(next);
     return { ok: true, next: nxt };
+  }
+
+  private io() {
+    return {
+      read: (p: string) => this.ports.readFile?.(p),
+      list: (dir: string) => this.ports.listFiles?.(dir) ?? [],
+    };
+  }
+
+  /** A failing review sends the design back (max 3 rounds, then the user decides). */
+  private finishPlanReview(state: State, base: string): DoneResult {
+    const path = `${base}/reviews/review-plan.json`;
+    const review = JSON.parse(this.ports.readFile!(path) ?? "{}") as {
+      verdict: string;
+      findings?: { severity: string; message: string }[];
+    };
+    const next = structuredClone(state);
+    if (review.verdict === "fail") {
+      const round = (next.reviewRounds["plan"] ?? 0) + 1;
+      next.reviewRounds["plan"] = round;
+      this.ports.moveFile?.(path, `${base}/reviews/review-plan.round-${round}.json`);
+      const issues = (review.findings ?? []).filter((f) => f.severity !== "minor").map((f) => `${f.severity}: ${f.message}`);
+      if (round >= MAX_REVIEW_ROUNDS) {
+        next.pauseReason = `Plan review failed ${round} times. The user decides: \`mvpb review retry --note "<guidance>"\` for another attempt, or \`mvpb review override --note "<reason>"\` to accept the design as it is.`;
+        this.save(next);
+        return { ok: false, reason: `${next.pauseReason}\n- ${issues.join("\n- ")}` };
+      }
+      next.step = "design";
+      this.save(next);
+      return {
+        ok: false,
+        reason: `Plan review failed (round ${round} of ${MAX_REVIEW_ROUNDS}). Fix the design, then run \`mvpb done design\` and review again:\n- ${issues.join("\n- ")}`,
+      };
+    }
+    next.step = "design-approve";
+    this.save(next);
+    return { ok: true, next: "design-approve" };
+  }
+
+  /** The user gives guidance and asks for another design attempt after the review limit. */
+  retryReview(note: string): void {
+    const state = structuredClone(this.state);
+    if (state.step !== "plan-review" || !state.pauseReason) throw new Error("There is no escalated review to retry.");
+    state.reviewRounds["plan"] = 0;
+    state.reviewDecisions.push({ checkpoint: "plan", action: "retry", note, at: new Date().toISOString() });
+    delete state.pauseReason;
+    state.step = "design";
+    this.save(state);
+  }
+
+  /** The user accepts the design despite the failed reviews. The caller must confirm with a human. */
+  overrideReview(note: string): void {
+    const state = structuredClone(this.state);
+    if (state.step !== "plan-review" || !state.pauseReason) throw new Error("There is no escalated review to override.");
+    state.reviewDecisions.push({ checkpoint: "plan", action: "override", note, at: new Date().toISOString() });
+    delete state.pauseReason;
+    state.step = "design-approve";
+    this.save(state);
+  }
+
+  /** Finish a step the CLI itself performed (for example publish-design). */
+  completeCliStep(step: StepName): void {
+    const state = structuredClone(this.state);
+    if (state.step !== step) throw new Error(`Current step is "${state.step}", not "${step}"`);
+    state.step = STEPS[STEPS.indexOf(step) + 1]!;
+    this.save(state);
+  }
+
+  private approvalList(step: StepName, state: State): string[] {
+    const base = baseDir(state);
+    const specs = step === "design-approve" ? (this.ports.listFiles?.(`${base}/specs`) ?? []).map((f) => `${base}/specs/${f}`) : [];
+    return approvalFiles(step, base, specs.sort());
   }
 
   private async doneStory(state: State, id: string): Promise<DoneResult> {
@@ -264,12 +352,15 @@ export class Engine {
     if (state.step !== "approve" && state.step !== "design-approve") {
       return { ok: false, reason: `Nothing to approve at step "${state.step}"` };
     }
-    const files = approvalFiles(state.step, baseDir(state));
-    const missing = files.filter((p) => !this.ports.fileExists(p));
+    const files = this.approvalList(state.step, state);
+    const overridden = state.reviewDecisions.some((d) => d.action === "override");
+    // an overridden review leaves no passing review file; the override itself is the record
+    const required = state.step === "design-approve" && overridden ? files.filter((f) => !f.endsWith("review-plan.json")) : files;
+    const missing = required.filter((p) => !this.ports.fileExists(p));
     if (missing.length > 0) return { ok: false, reason: "Missing files", missing };
     const next = structuredClone(state);
     next.approvals[state.step] = {
-      hash: this.ports.hashFiles?.(files, baseDir(state)) ?? "",
+      hash: this.ports.hashFiles?.(required.filter((f) => this.ports.fileExists(f)), baseDir(state)) ?? "",
       at: new Date().toISOString(),
     };
     const nxt = STEPS[STEPS.indexOf(state.step) + 1]!;
@@ -289,7 +380,7 @@ export class Engine {
   approvalTarget(): { step: StepName; files: string[] } | undefined {
     const s = this.state;
     return s.step === "approve" || s.step === "design-approve"
-      ? { step: s.step, files: approvalFiles(s.step, baseDir(s)) }
+      ? { step: s.step, files: this.approvalList(s.step, s) }
       : undefined;
   }
 
@@ -340,8 +431,8 @@ export class Engine {
     const state = this.state;
     if (this.ports.hashFiles) {
       for (const [step, rec] of Object.entries(state.approvals)) {
-        const files = approvalFiles(step as StepName, baseDir(state));
-        if (files.length && files.every((f) => this.ports.fileExists(f)) && this.ports.hashFiles(files, baseDir(state)) !== rec.hash) {
+        const files = this.approvalList(step as StepName, state).filter((f) => this.ports.fileExists(f));
+        if (files.length && this.ports.hashFiles(files, baseDir(state)) !== rec.hash) {
           issues.push(`${step}: approved files changed after approval (${files.join(", ")})`);
         }
       }

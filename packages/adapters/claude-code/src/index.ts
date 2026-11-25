@@ -16,6 +16,7 @@ export const PLUGIN_DIR = ".claude/skills/mvpb";
 const LOOP = `Core loop:
 1. Run \`mvpb next --json\`. If it reports \`verify-failed\`, show the issues and stop.
 2. Read the role file named in the result: ${PLUGIN_DIR}/roles/<role>.md. Do the step as that role. Write exactly the output files listed.
+   For the \`reviewer\` role, do NOT review in this session: delegate to the \`mvpb-reviewer\` subagent (it starts with a clean context), telling it the checkpoint and which files to read (the original requirement.md first). It returns the review JSON; you save it to the output file unchanged. If subagents are unavailable, tell the user to run /mvpb:review in a new session.
 3. Run \`mvpb done <step>\` (for a story: \`mvpb done <story-id>\`). If it fails, fix what it reports and retry.
 4. Repeat. Stop when the step's role is \`user\` (approvals, setup questions), when the result is \`paused\`, or when the build is \`complete\`. Tell the user what they need to do.
 

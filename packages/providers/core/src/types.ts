@@ -73,7 +73,29 @@ export interface CiStatus {
   getStatuses(repo: RepoRef, sha: string): Promise<Record<string, CheckState>>;
 }
 
-export interface Provider extends RepoHost, Board, CiStatus {}
+export interface PullRequest {
+  number: number;
+  url: string;
+  state: "open" | "merged" | "closed";
+  headBranch: string;
+  baseBranch: string;
+  /** Commit the PR head points at; checks are read from this SHA. */
+  headSha: string;
+}
+
+export interface PullRequests {
+  createPullRequest(
+    repo: RepoRef,
+    input: { head: string; base: string; title: string; body: string },
+  ): Promise<PullRequest>;
+  getPullRequest(repo: RepoRef, number: number): Promise<PullRequest | undefined>;
+  /** The open PR from this head branch, if any, so a retry never opens a second one. */
+  findOpenPullRequest(repo: RepoRef, headBranch: string): Promise<PullRequest | undefined>;
+  /** Squash-merges. Fails with code "conflict" when required checks are not green or it is not open. */
+  mergePullRequest(repo: RepoRef, number: number): Promise<void>;
+}
+
+export interface Provider extends RepoHost, Board, CiStatus, PullRequests {}
 
 /** Where tokens live. The OS keychain in the CLI; a memory fake in tests. */
 export interface TokenStore {

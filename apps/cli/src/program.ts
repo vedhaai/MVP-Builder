@@ -35,6 +35,8 @@ import { applySetup, answersFrom, gatherFacts, SETUP_KEYS } from "./setup.js";
 import { initWorkspace } from "./init.js";
 import { listFilesUnder } from "./files.js";
 import { makeHasher } from "./hash.js";
+import { runAutopilot, type MvpbRunner } from "./autopilot.js";
+import { ClaudeHeadless } from "./claudeRunner.js";
 import { findManualChanges, resolveManualChanges, workspaceIssues, type Resolution } from "./workspace.js";
 import { rebuildWorkspace } from "./rebuild.js";
 import { pushBranch } from "./push.js";
@@ -867,6 +869,51 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
           (s.blocked.length ? ` | blocked ${s.blocked.join(", ")}` : "") +
           (s.pauseReason ? `\nPaused: ${s.pauseReason}` : ""),
       );
+    });
+
+  program
+    .command("run")
+    .description("Autopilot: drive Claude Code headless (API key only) through the whole build; stops at every step that is yours")
+    .option("--agent <name>", "the coding agent to drive (only claude)", "claude")
+    .option("--requirement <text|@file>", "the product requirement, for the first step")
+    .option("--accept-setup-defaults", "accept every default in the setup questions")
+    .option("--max-budget-usd <n>", "stop when the agent has spent this much")
+    .option("--max-iterations <n>", "stop after this many steps", "500")
+    .option("--max-turns <n>", "turns the agent may use for one step", "60")
+    .action(async (o: { agent: string; requirement?: string; acceptSetupDefaults?: boolean; maxBudgetUsd?: string; maxIterations: string; maxTurns: string }) => {
+      if (o.agent !== "claude") throw new Error("Autopilot supports --agent claude only.");
+      ClaudeHeadless.requireApiKey();
+      const run: MvpbRunner = async (args) => {
+        const lines: string[] = [];
+        const saved = process.exitCode;
+        process.exitCode = undefined;
+        try {
+          await buildProgram({ ...ctx, out: (l) => lines.push(l) }).parseAsync(args, { from: "user" });
+        } catch (e) {
+          lines.push((e as Error).message);
+          process.exitCode = 1;
+        }
+        const code = Number(process.exitCode ?? 0);
+        process.exitCode = saved;
+        return { code, text: lines.join("\n") };
+      };
+      const r = await runAutopilot({
+        root: ctx.root,
+        mvpb: run,
+        agent: new ClaudeHeadless(),
+        ...(o.requirement ? { requirement: o.requirement } : {}),
+        ...(o.acceptSetupDefaults ? { acceptSetupDefaults: true } : {}),
+        ...(o.maxBudgetUsd ? { maxBudgetUsd: Number(o.maxBudgetUsd) } : {}),
+        maxIterations: Number(o.maxIterations),
+        maxTurns: Number(o.maxTurns),
+        log: ctx.out,
+      });
+      const spent = `Spent about $${r.spentUsd.toFixed(2)} on the agent.`;
+      if (r.status === "complete") ctx.out(`The build is complete. ${spent}`);
+      else {
+        ctx.out(`${r.status === "needs-user" ? "Your turn" : "Stopped"}: ${r.reason} ${spent}`);
+        process.exitCode = r.status === "stopped" ? 1 : 0;
+      }
     });
 
   program

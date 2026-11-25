@@ -1,6 +1,6 @@
 # MVP Builder — PLAN
 
-Status: APPROVED. M0-M3 done, M4-M6 done (live GitHub confirmation, Actions run and docker path still pending, see DECISIONS). M12 done (preview not verified on real Azure). Next: M13. Source of truth: docs/BUILD_SPEC.md (copy the PDF content there).
+Status: APPROVED. M0-M3 done, M4-M6 done (live GitHub confirmation, Actions run and docker path still pending, see DECISIONS). M13 done (autopilot not run against the real API). Next: M14. Source of truth: docs/BUILD_SPEC.md (copy the PDF content there).
 
 ## Open questions (default assumed)
 | # | Question | Default |

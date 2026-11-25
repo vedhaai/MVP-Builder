@@ -14,6 +14,25 @@ export type GitRunner = (
   opts: { cwd: string; env?: NodeJS.ProcessEnv },
 ) => Promise<GitResult>;
 
+/**
+ * Environment for one git process talking to `url`. The token is injected for GitHub hosts
+ * only; any other remote gets no credentials at all.
+ */
+export async function authEnvForRemote(
+  url: string,
+  store: TokenStore,
+): Promise<{ env: NodeJS.ProcessEnv; token?: string }> {
+  if (/^https:\/\/github\.com\//i.test(url)) {
+    const token = await store.get("github");
+    if (!token) throw new Error("Not signed in to GitHub. Run: mvpb login github");
+    return {
+      env: gitAuthEnv({ baseUrl: "https://github.com/", header: basicAuthHeader("x-access-token", token) }),
+      token,
+    };
+  }
+  return { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" } };
+}
+
 const PROTECTED_BRANCHES = new Set(["main", "master"]);
 
 /**
@@ -45,13 +64,7 @@ export async function pushBranch(opts: {
   const url = remote.stdout.trim();
   assertCredentialFreeRemote(url);
 
-  let env: NodeJS.ProcessEnv = { ...process.env, GIT_TERMINAL_PROMPT: "0" };
-  let token: string | undefined;
-  if (/^https:\/\/github\.com\//i.test(url)) {
-    token = await opts.store.get("github");
-    if (!token) throw new Error("Not signed in to GitHub. Run: mvpb login github");
-    env = gitAuthEnv({ baseUrl: "https://github.com/", header: basicAuthHeader("x-access-token", token) });
-  }
+  const { env, token } = await authEnvForRemote(url, opts.store);
 
   const res = await git(["push", "-u", "origin", branch], { cwd, env });
   const output = redact(`${res.stdout}${res.stderr}`.trim(), token ? [token] : []);

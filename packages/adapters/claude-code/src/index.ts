@@ -1,4 +1,4 @@
-import { COMMON_RULES, ROLE_INSTRUCTIONS, ROLE_NAMES, WORKSPACE_AGENTS_MD } from "@mvpb/roles";
+import { CLI_STEP_INSTRUCTIONS, COMMON_RULES, ROLE_INSTRUCTIONS, ROLE_NAMES, WORKSPACE_AGENTS_MD } from "@mvpb/roles";
 
 export interface GeneratedFile {
   /** Workspace-relative, forward slashes. */
@@ -102,6 +102,10 @@ export function renderClaudeCode(): GeneratedFile[] {
       path: `${PLUGIN_DIR}/roles/${r}.md`,
       content: `${ROLE_INSTRUCTIONS[r]}\n\n${COMMON_RULES}\n`,
     })),
+    { path: `${PLUGIN_DIR}/roles/cli.md`, content: `${CLI_STEP_INSTRUCTIONS}
+
+${COMMON_RULES}
+` },
     REVIEWER_AGENT,
     { path: "AGENTS.md", content: WORKSPACE_AGENTS_MD },
     { path: "CLAUDE.md", content: "@AGENTS.md\n" },

@@ -17,7 +17,7 @@ export interface Ports {
   /** Workspace-relative text file, or undefined if missing. */
   readFile?(workspaceRelativePath: string): string | undefined;
   /** Stable hash over the given files' paths and contents. */
-  hashFiles?(workspaceRelativePaths: string[]): string;
+  hashFiles?(workspaceRelativePaths: string[], base: string): string;
   /** CLI-run checks for a story. The agent's own claims are never used. */
   measure?(story: Story): Promise<Measurement>;
   /** Provider and git lookups used by verify. */
@@ -269,13 +269,20 @@ export class Engine {
     if (missing.length > 0) return { ok: false, reason: "Missing files", missing };
     const next = structuredClone(state);
     next.approvals[state.step] = {
-      hash: this.ports.hashFiles?.(files) ?? "",
+      hash: this.ports.hashFiles?.(files, baseDir(state)) ?? "",
       at: new Date().toISOString(),
     };
     const nxt = STEPS[STEPS.indexOf(state.step) + 1]!;
     next.step = nxt;
     this.save(next);
     return { ok: true, next: nxt };
+  }
+
+  /** Record setup answers or results. Keys are merged into state.setup. */
+  updateSetup(patch: Record<string, unknown>): void {
+    const state = structuredClone(this.state);
+    state.setup = { ...state.setup, ...patch };
+    this.save(state);
   }
 
   /** What the user is about to approve (file list for display). */
@@ -334,7 +341,7 @@ export class Engine {
     if (this.ports.hashFiles) {
       for (const [step, rec] of Object.entries(state.approvals)) {
         const files = approvalFiles(step as StepName, baseDir(state));
-        if (files.length && files.every((f) => this.ports.fileExists(f)) && this.ports.hashFiles(files) !== rec.hash) {
+        if (files.length && files.every((f) => this.ports.fileExists(f)) && this.ports.hashFiles(files, baseDir(state)) !== rec.hash) {
           issues.push(`${step}: approved files changed after approval (${files.join(", ")})`);
         }
       }

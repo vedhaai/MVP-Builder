@@ -85,7 +85,7 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
   setup: {
     step: "setup",
     role: "cli",
-    description: "Setup questions: platform, project and repo, layout, stack.",
+    description: "Ask the setup questions with `mvpb setup next`, record answers with `mvpb setup answer`, then `mvpb setup apply`.",
     outputs: none,
     requires: (s) =>
       ["platform", "layout", "stack", "openspecDir"].filter((k) => s.setup[k] === undefined),

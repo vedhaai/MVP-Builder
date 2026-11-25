@@ -73,3 +73,7 @@ Short records. Format: date, decision, why.
 - Permissions: `--permission-mode dontAsk --permission-prompts none` with an allow-list (Read/Edit/Write/Glob/Grep/Task and Bash for mvpb, git, pnpm, npm, npx, node). Never `--dangerously-skip-permissions`. Env scrubbed of other logins and git/Azure tokens. Not `--bare`, because the roles and reviewer subagent live in `.claude/`.
 - Errors: 429 with retry-after waits (stops if longer than 60 min); 429 without it, or a spend/usage message, is a spend-cap stop; 529/5xx back off with jitter (6 tries); 401 stops; other failures retried once. Budget cap and stuck guard.
 - UNVERIFIED against a live run: exact JSON keys of `--output-format json`, wording of API errors, whether Claude Code surfaces `retry-after` in its final message (Claude Code retries transient errors itself first), `--permission-prompts` flag availability on the user's version, plugin skills in `-p`. Classification is a tested pure function; adjust after the first real run.
+
+## M14: dogfood (simulated)
+- Task tracker built from an empty folder, end to end, against the fake GitHub: monorepo (handover.test.ts "a full dogfood run") and separate repos (dogfood.test.ts), plus the autopilot run (autopilot.test.ts). All gates crossed, board closed, 100%.
+- NOT done, needs the user's accounts: the real runs the spec asks for, once on GitHub (personal account, separate repos) and once on Azure DevOps (existing project, monorepo, mvpb/checks fallback). Azure DevOps provider is deferred. Before the GitHub run, execute `mvpb provider-check`.

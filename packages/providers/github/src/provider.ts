@@ -10,6 +10,11 @@ import {
   type ProtectResult,
   type PullRequest,
   type Repo,
+  type WorkItem,
+  type WorkItemInput,
+  type WorkItemKind,
+  type WorkItemPatch,
+  type WorkItemState,
   type RepoRef,
   type RetryOptions,
 } from "@mvpb/providers-core";
@@ -42,6 +47,55 @@ function mapError(e: unknown): unknown {
 }
 
 const gh = (r: RepoRef) => ({ owner: r.owner, repo: r.name });
+
+/** Labels carry the machine-readable identity, so the board can be rebuilt from GitHub alone. */
+export const LABEL = {
+  managed: "mvpb",
+  kind: (k: WorkItemKind) => `mvpb:${k}`,
+  id: (cliId: string) => `mvpb-id:${cliId}`,
+  state: (s: WorkItemState) => `mvpb-state:${s.replace("_", "-")}`,
+  blocked: "mvpb-blocked",
+} as const;
+
+const STATE_NAMES: Record<WorkItemState, string[]> = {
+  todo: ["Todo", "To do", "Backlog"],
+  in_progress: ["In Progress", "In progress"],
+  in_review: ["In Review", "In review", "In Progress", "In progress"],
+  done: ["Done"],
+};
+
+interface IssueLike {
+  number: number;
+  html_url: string;
+  title: string;
+  body?: string | null;
+  state: string;
+  labels: (string | { name?: string })[];
+  pull_request?: unknown;
+}
+
+const labelNames = (labels: IssueLike["labels"]) => labels.map((l) => (typeof l === "string" ? l : (l.name ?? "")));
+
+function toWorkItem(i: IssueLike): WorkItem | undefined {
+  if (i.pull_request) return undefined;
+  const names = labelNames(i.labels);
+  const kind = (["epic", "feature", "story"] as const).find((k) => names.includes(LABEL.kind(k)));
+  const cliId = names.find((n) => n.startsWith("mvpb-id:"))?.slice("mvpb-id:".length);
+  if (!kind || !cliId) return undefined;
+  const stateLabel = names.find((n) => n.startsWith("mvpb-state:"))?.slice("mvpb-state:".length).replace("-", "_");
+  const state = (["todo", "in_progress", "in_review", "done"] as const).find((s) => s === stateLabel) ?? "todo";
+  return {
+    number: i.number,
+    url: i.html_url,
+    kind,
+    cliId,
+    title: i.title,
+    body: i.body ?? "",
+    state,
+    closed: i.state === "closed",
+    blocked: names.includes(LABEL.blocked),
+  };
+}
 
 /** GitHub check run status and conclusion -> the single state the rest of MVP Builder uses. */
 export function runState(status: string, conclusion: string | null): CheckState {
@@ -316,5 +370,94 @@ export class GitHubProvider implements Provider {
 
   async mergePullRequest(repo: RepoRef, number: number): Promise<void> {
     await this.call(() => this.octokit.rest.pulls.merge({ ...gh(repo), pull_number: number, merge_method: "squash" }));
+  }
+
+  async createWorkItem(repo: RepoRef, board: BoardRef | undefined, input: WorkItemInput): Promise<WorkItem> {
+    const state = input.state ?? "todo";
+    const { data } = await this.call(() =>
+      this.octokit.rest.issues.create({
+        ...gh(repo),
+        title: input.title,
+        body: input.body,
+        labels: [LABEL.managed, LABEL.kind(input.kind), LABEL.id(input.cliId), LABEL.state(state)],
+      }),
+    );
+    if (input.parent) {
+      // native sub-issue link where the API allows it; the body already says "Part of #n"
+      await this.call(() =>
+        this.octokit.request("POST /repos/{owner}/{repo}/issues/{issue_number}/sub_issues", {
+          ...gh(repo),
+          issue_number: input.parent!.number,
+          sub_issue_id: data.id,
+        } as never),
+      ).catch(() => undefined);
+    }
+    if (board) await this.putOnBoard(board, data.node_id, state);
+    return toWorkItem(data as IssueLike)!;
+  }
+
+  async listWorkItems(repo: RepoRef): Promise<WorkItem[]> {
+    const issues = await this.call(() =>
+      this.octokit.paginate(this.octokit.rest.issues.listForRepo, { ...gh(repo), labels: LABEL.managed, state: "all", per_page: 100 }),
+    );
+    return issues.map((i) => toWorkItem(i as IssueLike)).filter((x): x is WorkItem => x !== undefined);
+  }
+
+  async updateWorkItem(repo: RepoRef, number: number, patch: WorkItemPatch, board?: BoardRef): Promise<void> {
+    const { data: cur } = await this.call(() => this.octokit.rest.issues.get({ ...gh(repo), issue_number: number }));
+    let labels = labelNames(cur.labels);
+    if (patch.state) labels = [...labels.filter((l) => !l.startsWith("mvpb-state:")), LABEL.state(patch.state)];
+    if (patch.blocked !== undefined) labels = [...labels.filter((l) => l !== LABEL.blocked), ...(patch.blocked ? [LABEL.blocked] : [])];
+    const closing = patch.closed === undefined ? {} : patch.closed === false ? { state: "open" as const } : { state: "closed" as const, state_reason: patch.closed };
+    await this.call(() =>
+      this.octokit.rest.issues.update({
+        ...gh(repo),
+        issue_number: number,
+        ...(patch.title !== undefined ? { title: patch.title } : {}),
+        ...(patch.body !== undefined ? { body: patch.body } : {}),
+        labels,
+        ...closing,
+      }),
+    );
+    if (patch.comment) {
+      await this.call(() => this.octokit.rest.issues.createComment({ ...gh(repo), issue_number: number, body: patch.comment! }));
+    }
+    if (patch.state && board) await this.putOnBoard(board, cur.node_id, patch.state);
+  }
+
+  /**
+   * Add the issue to the Project (if it is not there) and mirror its state into the Status
+   * column. Best effort: labels are the source of truth, so a Project that lacks the column or
+   * an option never fails the build.
+   */
+  private async putOnBoard(board: BoardRef, issueNodeId: string, state: WorkItemState): Promise<void> {
+    try {
+      let itemId: string | undefined;
+      const found = await this.octokit.graphql<{ node: { projectItems: { nodes: { id: string; project: { id: string } }[] } } }>(
+        `query($id: ID!) { node(id: $id) { ... on Issue { projectItems(first: 50) { nodes { id project { id } } } } } }`,
+        { id: issueNodeId },
+      );
+      itemId = found.node.projectItems.nodes.find((n) => n.project.id === board.id)?.id;
+      if (!itemId) {
+        const added = await this.octokit.graphql<{ addProjectV2ItemById: { item: { id: string } } }>(
+          `mutation($project: ID!, $content: ID!) { addProjectV2ItemById(input: { projectId: $project, contentId: $content }) { item { id } } }`,
+          { project: board.id, content: issueNodeId },
+        );
+        itemId = added.addProjectV2ItemById.item.id;
+      }
+      const f = await this.octokit.graphql<{ node: { field: { id: string; options: { id: string; name: string }[] } | null } }>(
+        `query($project: ID!) { node(id: $project) { ... on ProjectV2 { field(name: "Status") { ... on ProjectV2SingleSelectField { id options { id name } } } } } }`,
+        { project: board.id },
+      );
+      const field = f.node.field;
+      const option = field?.options.find((o) => STATE_NAMES[state].some((n) => n.toLowerCase() === o.name.toLowerCase()));
+      if (!field || !option) return;
+      await this.octokit.graphql(
+        `mutation($project: ID!, $item: ID!, $field: ID!, $option: String!) { updateProjectV2ItemFieldValue(input: { projectId: $project, itemId: $item, fieldId: $field, value: { singleSelectOptionId: $option } }) { projectV2Item { id } } }`,
+        { project: board.id, item: itemId, field: field.id, option: option.id },
+      );
+    } catch {
+      // the Project column is a view; the labels on the issue are authoritative
+    }
   }
 }

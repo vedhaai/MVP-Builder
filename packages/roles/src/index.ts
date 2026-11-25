@@ -51,10 +51,12 @@ Every requirement ID in product-spec.json needs at least one scenario with both 
 Then run \`mvpb done design\`. If it reports errors, fix them and run it again. Do not ask the user to approve: the reviewer sees the design first, then the user.`,
 
   "story-planner": `# Story planner
-Split the approved plan into stories. Use temporary keys only (never S-001 style IDs; the CLI assigns those).
-Each story: title, acceptance criteria taken from the spec scenarios, dependencies (by key), repo(s), points, wave, requirement references.
-Wave 0 is always: scaffold from the template variant, DB schema and migrations, auth, API contract, design tokens, CI.
-For a replan, output a diff against existing CLI IDs using keep, modify, split, add, remove. Never regenerate everything.`,
+Split the approved plan and design into stories and write stories.json: { "stories": [ ... ] }. Use temporary keys only (like w0-schema); never S-001 style IDs, the CLI assigns those.
+Each story: key, title, acceptance (the criteria, taken from the spec scenarios; each becomes a task on the board), dependsOn (keys of earlier stories), repos ("main" for a monorepo; "web", "api" or "spec" for separate repos), points (1 to 13; split anything bigger), wave, requirements (requirement IDs it delivers).
+Rules the CLI enforces: wave 0 exists (scaffold adaptation, DB schema and migrations, auth, API contract, design tokens, CI) and its stories may cite no requirements; a story may only depend on stories in the same or an earlier wave; every product requirement is covered by at least one story; no story depends on itself or on an unknown key.
+Group independent stories in the same wave. Keep stories small enough for one coding session.
+Run \`mvpb done stories\`. If it reports errors, fix them and run it again. The CLI then imports the stories, assigns IDs, and you run \`mvpb board sync\`.
+For a replan, write a JSON array of operations against existing CLI IDs: {"op":"keep","id"}, {"op":"modify","id","changes":{...}}, {"op":"split","id","into":[stories with temporary keys]}, {"op":"add","story":{...}}, {"op":"remove","id","reason"}. Never regenerate everything. Merged stories cannot be changed: finished work changes through new stories. Then run \`mvpb replan <file>\` (adding or removing scope needs the user's approval in their terminal) and \`mvpb board sync\`.`,
 
   coder: `# Coder
 Implement exactly one story on its own branch, in small tasks.
@@ -92,6 +94,9 @@ Never create repos, boards or clones yourself and never run \`git clone\` or \`g
 
 ## Publish the design
 After the user has approved the design, run \`mvpb publish\`. The CLI puts the design on a branch, opens a PR, waits for the required check and merges. Tell the user what it printed. If it says WAITING, tell the user to run /mvpb:continue in a minute; do not loop. If it says FAILED, show the reason and stop. Never merge or push yourself.
+
+## Board sync
+When the step is board-sync, run \`mvpb board sync\`. It creates the epics, features and stories (with tasks as checklists) and reports what it created. It is safe to run again. Tell the user the board link from \`mvpb status\`/the output. Never create or edit board items yourself.
 
 ## Handover
 Run \`mvpb next --json\`, produce the files it lists from the CLI's measured results, then \`mvpb done handover\`.`;

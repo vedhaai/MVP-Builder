@@ -95,7 +95,54 @@ export interface PullRequests {
   mergePullRequest(repo: RepoRef, number: number): Promise<void>;
 }
 
-export interface Provider extends RepoHost, Board, CiStatus, PullRequests {}
+export type WorkItemKind = "epic" | "feature" | "story";
+export type WorkItemState = "todo" | "in_progress" | "in_review" | "done";
+
+export interface WorkItemInput {
+  kind: WorkItemKind;
+  /** CLI-assigned ID (E1, F2, S-003). Providers store it so state can be rebuilt from the board. */
+  cliId: string;
+  title: string;
+  /** Markdown. The caller embeds the machine-readable marker; providers return it unchanged. */
+  body: string;
+  /** Epic for a feature, feature for a story. Linked natively where the provider can. */
+  parent?: { number: number };
+  state?: WorkItemState;
+}
+
+export interface WorkItem {
+  number: number;
+  url: string;
+  kind: WorkItemKind;
+  cliId: string;
+  title: string;
+  body: string;
+  state: WorkItemState;
+  /** Closed items are kept, never deleted. */
+  closed: boolean;
+  blocked: boolean;
+}
+
+export interface WorkItemPatch {
+  title?: string;
+  body?: string;
+  state?: WorkItemState;
+  blocked?: boolean;
+  /** Close with a reason, or reopen with false. */
+  closed?: false | "completed" | "not_planned";
+  comment?: string;
+}
+
+export interface WorkItems {
+  /** Creates the item and puts it on the board (when given), linked to its parent. */
+  createWorkItem(repo: RepoRef, board: BoardRef | undefined, input: WorkItemInput): Promise<WorkItem>;
+  /** Every MVP Builder item in the repo, open and closed. */
+  listWorkItems(repo: RepoRef): Promise<WorkItem[]>;
+  /** Pass the board so the item moves on it too (best effort; labels stay the source of truth). */
+  updateWorkItem(repo: RepoRef, number: number, patch: WorkItemPatch, board?: BoardRef): Promise<void>;
+}
+
+export interface Provider extends RepoHost, Board, CiStatus, PullRequests, WorkItems {}
 
 /** Where tokens live. The OS keychain in the CLI; a memory fake in tests. */
 export interface TokenStore {

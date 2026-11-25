@@ -4,6 +4,9 @@ import { loadState, saveState } from "./state.js";
 import { ActionLog } from "./actions.js";
 import { STEP_DEFS, approvalFiles, baseDir, type Role } from "./steps.js";
 import { MAX_REVIEW_ROUNDS } from "./review.js";
+import { importPlan } from "./replan.js";
+import { parseSpec } from "./spec.js";
+import { parseStories } from "./stories.js";
 
 export const MAX_ATTEMPTS = 3;
 
@@ -211,6 +214,9 @@ export class Engine {
     if (state.step === "publish-design") {
       return { ok: false, reason: "Publishing is done by the CLI: run `mvpb publish`." };
     }
+    if (state.step === "board-sync") {
+      return { ok: false, reason: "The board is created by the CLI: run `mvpb board sync`." };
+    }
     if (state.step === "plan-review" && state.pauseReason) {
       return { ok: false, reason: state.pauseReason };
     }
@@ -222,11 +228,21 @@ export class Engine {
     ];
     if (missing.length > 0) return { ok: false, reason: "Missing outputs", missing };
     if (def.validate && this.ports.readFile) {
-      const errors = def.validate(this.io(), base);
+      const errors = def.validate(this.io(), base, state);
       if (errors.length > 0) return { ok: false, reason: `Invalid output:\n- ${errors.join("\n- ")}` };
     }
 
     if (state.step === "plan-review") return this.finishPlanReview(state, base);
+
+    if (state.step === "stories" && this.ports.readFile) {
+      // the CLI, not the planner, assigns story IDs
+      const spec = parseSpec(this.ports.readFile(`${base}/product-spec.json`) ?? "").spec!;
+      const planned = parseStories(this.ports.readFile(`${base}/stories.json`) ?? "", spec, String(state.setup["layout"] ?? "monorepo")).planned!;
+      const imported = importPlan(state, planned);
+      imported.step = "board-sync";
+      this.save(imported);
+      return { ok: true, next: "board-sync" };
+    }
 
     const next = structuredClone(state);
     if (state.step === "final-review") next.finalReviewPassed = true;
@@ -297,6 +313,25 @@ export class Engine {
     state.reviewDecisions.push({ checkpoint: "plan", action: "override", note, at: new Date().toISOString() });
     delete state.pauseReason;
     state.step = "design-approve";
+    this.save(state);
+  }
+
+  /** Merge changes into stories (external item IDs and links, or replan results). */
+  updateStories(patch: Record<string, Partial<Story>>): void {
+    const state = structuredClone(this.state);
+    for (const [id, p] of Object.entries(patch)) {
+      const s = state.stories[id];
+      if (!s) throw new Error(`Unknown story ${id}`);
+      Object.assign(s, p);
+    }
+    this.save(state);
+  }
+
+  /** Replace all stories after a replan was applied (the replan engine returns the new state). */
+  replaceStories(next: State): void {
+    const state = structuredClone(this.state);
+    state.stories = next.stories;
+    state.nextStoryNumber = next.nextStoryNumber;
     this.save(state);
   }
 

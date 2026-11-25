@@ -11,6 +11,7 @@ export const STEPS = [
   "design-approve",
   "publish-design",
   "stories",
+  "board-sync",
   "build",
   "wave-review",
   "final-testing",

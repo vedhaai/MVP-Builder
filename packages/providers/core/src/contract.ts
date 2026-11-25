@@ -127,6 +127,33 @@ export function runProviderContract(label: string, make: () => Promise<ContractW
       expect((await w.provider.getPullRequest(repo, pr.number))?.state).toBe("merged");
     });
 
+    test("work items: create epic, feature and story with parents, list them, update, close, never delete", async () => {
+      const w = await make();
+      const repo = { owner: w.user, name: "board" };
+      await w.provider.createRepo(repo.owner, repo.name);
+      const board = await w.provider.createBoard(w.user, "Board", { linkRepo: repo });
+
+      const epic = await w.provider.createWorkItem(repo, board, { kind: "epic", cliId: "E1", title: "Core", body: "epic body" });
+      const feat = await w.provider.createWorkItem(repo, board, { kind: "feature", cliId: "F1", title: "Tasks", body: "f", parent: { number: epic.number } });
+      const story = await w.provider.createWorkItem(repo, board, { kind: "story", cliId: "S-001", title: "Create task", body: "- [ ] a\n- [ ] b", parent: { number: feat.number } });
+      expect(story).toMatchObject({ kind: "story", cliId: "S-001", state: "todo", closed: false, blocked: false });
+      expect(story.url).toMatch(/^https:\/\//);
+      expect(new Set([epic.number, feat.number, story.number]).size).toBe(3);
+
+      const listed = await w.provider.listWorkItems(repo);
+      expect(listed.map((i) => `${i.kind}:${i.cliId}`).sort()).toEqual(["epic:E1", "feature:F1", "story:S-001"]);
+
+      await w.provider.updateWorkItem(repo, story.number, { title: "Create a task", state: "in_review", blocked: true, comment: "needs a decision" });
+      await w.provider.updateWorkItem(repo, story.number, { closed: "completed", state: "done", blocked: false });
+      const after = (await w.provider.listWorkItems(repo)).find((i) => i.cliId === "S-001")!;
+      expect(after).toMatchObject({ title: "Create a task", state: "done", closed: true, blocked: false, body: "- [ ] a\n- [ ] b" });
+      expect((await w.provider.listWorkItems(repo)).length).toBe(3); // closed items stay
+
+      await w.provider.updateWorkItem(repo, story.number, { closed: false });
+      expect((await w.provider.listWorkItems(repo)).find((i) => i.cliId === "S-001")!.closed).toBe(false);
+      await expect(w.provider.updateWorkItem(repo, 999, { title: "x" })).rejects.toMatchObject({ code: "not_found" });
+    });
+
     test("statuses: latest per context wins; contexts are case-insensitive", async () => {
       const w = await make();
       const repo = { owner: w.user, name: "ci" };

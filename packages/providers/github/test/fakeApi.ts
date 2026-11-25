@@ -54,6 +54,19 @@ export class FakeGithubApi {
     this.token = o.token ?? "gho_" + "t".repeat(36);
   }
 
+  private issues = new Map<string, { number: number; id: number; node_id: string; title: string; body: string; state: string; state_reason: string | null; labels: { name: string }[] }[]>();
+  readonly issueComments = new Map<string, string[]>();
+  readonly subIssueLinks: { parent: number; childId: number }[] = [];
+  readonly projectItems: { id: string; issue: string; project: string; status: string | undefined }[] = [];
+  /** A default GitHub Project has no "In Review" column. */
+  statusOptions = ["Todo", "In Progress", "Done"];
+  /** false simulates an account where the sub-issues API is not available. */
+  subIssues = true;
+
+  private issueJson(owner: string, name: string, i: { number: number; id: number; node_id: string; title: string; body: string; state: string; state_reason: string | null; labels: { name: string }[] }) {
+    return { ...i, html_url: `https://github.com/${owner}/${name}/issues/${i.number}` };
+  }
+
   private branches = new Map<string, string>();
   private prs = new Map<string, { number: number; state: string; merged: boolean; head: { ref: string; sha: string }; base: { ref: string } }[]>();
   private checkRuns = new Map<string, { name: string; status: string; conclusion: string | null }[]>();
@@ -231,6 +244,66 @@ export class FakeGithubApi {
       p.state = "closed";
       p.merged = true;
       return json(200, { merged: true });
+    }
+    if (method === "POST" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/issues$/))) {
+      const key = `${m[1]}/${m[2]}`;
+      if (!this.repos.has(key)) return json(404, { message: "Not Found" });
+      const list = this.issues.get(key) ?? [];
+      const issue = { number: list.length + 1, id: 9000 + list.length + 1, node_id: `I_${key}_${list.length + 1}`, title: body["title"], body: body["body"] ?? "", state: "open", state_reason: null as string | null, labels: ((body["labels"] ?? []) as string[]).map((name) => ({ name })) };
+      this.issues.set(key, [...list, issue]);
+      return json(201, this.issueJson(m[1]!, m[2]!, issue));
+    }
+    if (method === "GET" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/issues$/))) {
+      const key = `${m[1]}/${m[2]}`;
+      if (!this.repos.has(key)) return json(404, { message: "Not Found" });
+      const want = q.get("labels");
+      const list = (this.issues.get(key) ?? []).filter((i) => !want || i.labels.some((l) => l.name === want));
+      return json(200, list.map((i) => this.issueJson(m![1]!, m![2]!, i)));
+    }
+    if ((method === "GET" || method === "PATCH") && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)$/))) {
+      const issue = (this.issues.get(`${m[1]}/${m[2]}`) ?? []).find((i) => i.number === Number(m![3]));
+      if (!issue) return json(404, { message: "Not Found" });
+      if (method === "PATCH") {
+        if (body["title"] !== undefined) issue.title = body["title"];
+        if (body["body"] !== undefined) issue.body = body["body"];
+        if (body["labels"] !== undefined) issue.labels = (body["labels"] as string[]).map((name) => ({ name }));
+        if (body["state"] !== undefined) {
+          issue.state = body["state"];
+          issue.state_reason = body["state_reason"] ?? null;
+        }
+      }
+      return json(200, this.issueJson(m[1]!, m[2]!, issue));
+    }
+    if (method === "POST" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)\/comments$/))) {
+      const k = `${m[1]}/${m[2]}#${m[3]}`;
+      this.issueComments.set(k, [...(this.issueComments.get(k) ?? []), body["body"]]);
+      return json(201, { id: 1 });
+    }
+    if (method === "POST" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/issues\/(\d+)\/sub_issues$/))) {
+      if (!this.subIssues) return json(404, { message: "Not Found" });
+      this.subIssueLinks.push({ parent: Number(m[3]), childId: body["sub_issue_id"] });
+      return json(201, {});
+    }
+    if (method === "POST" && path === "/graphql") {
+      const query = String(body["query"]);
+      const vars = (body["variables"] ?? {}) as Record<string, string>;
+      if (query.includes("projectItems")) {
+        const nodes = this.projectItems.filter((p) => p.issue === vars["id"]).map((p) => ({ id: p.id, project: { id: p.project } }));
+        return json(200, { data: { node: { projectItems: { nodes } } } });
+      }
+      if (query.includes("addProjectV2ItemById")) {
+        const item = { id: `ITEM_${this.projectItems.length + 1}`, issue: vars["content"]!, project: vars["project"]!, status: undefined as string | undefined };
+        this.projectItems.push(item);
+        return json(200, { data: { addProjectV2ItemById: { item: { id: item.id } } } });
+      }
+      if (query.includes('field(name: "Status")')) {
+        return json(200, { data: { node: { field: { id: "FIELD_STATUS", options: this.statusOptions.map((name) => ({ id: `OPT_${name}`, name })) } } } });
+      }
+      if (query.includes("updateProjectV2ItemFieldValue")) {
+        const item = this.projectItems.find((p) => p.id === vars["item"]);
+        if (item) item.status = String(vars["option"]).replace("OPT_", "");
+        return json(200, { data: { updateProjectV2ItemFieldValue: { projectV2Item: { id: vars["item"] } } } });
+      }
     }
     if (method === "POST" && path === "/graphql") {
       const v = body["variables"] as { ownerId: string; title: string; repositoryId: string | null };

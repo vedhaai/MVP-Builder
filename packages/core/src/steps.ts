@@ -2,6 +2,7 @@ import { checkDesign, type DesignIO } from "./design.js";
 import { parseReview } from "./review.js";
 import type { State, StepName } from "./schemas.js";
 import { parsePlan, parseSpec } from "./spec.js";
+import { parseStories } from "./stories.js";
 
 export type Role =
   | "interviewer"
@@ -23,7 +24,7 @@ export interface StepDef {
   /** Extra checks on state; returns what is missing. */
   requires?: (state: State) => string[];
   /** Content checks on the outputs (schema, cross-references). Returns error messages. */
-  validate?: (io: DesignIO, base: string) => string[];
+  validate?: (io: DesignIO, base: string, state: State) => string[];
 }
 
 export const DESIGN_FILES = ["architecture.md", "data-model.md", "openapi.yaml", "page-map.md"] as const;
@@ -135,8 +136,20 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
   stories: {
     step: "stories",
     role: "story-planner",
-    description: "Split the plan into stories with temporary keys.",
+    description: "Split the plan into stories with temporary keys. The CLI assigns the real IDs on import.",
     outputs: (b) => [`${b}/stories.json`],
+    validate: (io, b, state) => {
+      const spec = specOf(io, b);
+      const text = io.read(`${b}/stories.json`);
+      if (!spec || text === undefined) return [];
+      return parseStories(text, spec, String(state.setup["layout"] ?? "monorepo")).errors;
+    },
+  },
+  "board-sync": {
+    step: "board-sync",
+    role: "cli",
+    description: "Run `mvpb board sync`: it creates the epics, features and stories on the board.",
+    outputs: none,
   },
   build: {
     step: "build",

@@ -8,6 +8,9 @@ import type {
   ProtectResult,
   PullRequest,
   Repo,
+  WorkItem,
+  WorkItemInput,
+  WorkItemPatch,
   RepoRef,
 } from "./types.js";
 
@@ -96,6 +99,58 @@ export class FakeProvider implements Provider {
     }
     this.protectedRepos.set(`${repo.owner}/${repo.name}`, opts.requiredChecks ?? []);
     return { protected: true, method: "ruleset" };
+  }
+
+  private items = new Map<string, WorkItem[]>();
+  /** Test helper: what the board shows, including comments and parent links. */
+  readonly comments = new Map<string, string[]>();
+  readonly parents = new Map<string, number>();
+  readonly onBoard = new Map<string, number[]>();
+
+  private itemList(repo: RepoRef): WorkItem[] {
+    const k = `${repo.owner}/${repo.name}`;
+    if (!this.repos.has(k)) throw new ProviderError("not_found", "repo not found");
+    if (!this.items.has(k)) this.items.set(k, []);
+    return this.items.get(k)!;
+  }
+
+  async createWorkItem(repo: RepoRef, board: BoardRef | undefined, input: WorkItemInput): Promise<WorkItem> {
+    const list = this.itemList(repo);
+    const number = list.length + 1;
+    const item: WorkItem = {
+      number,
+      url: `https://fake.test/${repo.owner}/${repo.name}/issues/${number}`,
+      kind: input.kind,
+      cliId: input.cliId,
+      title: input.title,
+      body: input.body,
+      state: input.state ?? "todo",
+      closed: false,
+      blocked: false,
+    };
+    list.push(item);
+    if (input.parent) this.parents.set(`${repo.owner}/${repo.name}#${number}`, input.parent.number);
+    if (board) this.onBoard.set(board.id, [...(this.onBoard.get(board.id) ?? []), number]);
+    return structuredClone(item);
+  }
+
+  async listWorkItems(repo: RepoRef): Promise<WorkItem[]> {
+    return structuredClone(this.itemList(repo));
+  }
+
+  async updateWorkItem(repo: RepoRef, number: number, patch: WorkItemPatch, board?: BoardRef): Promise<void> {
+    void board;
+    const item = this.itemList(repo).find((i) => i.number === number);
+    if (!item) throw new ProviderError("not_found", `item ${number} not found`);
+    if (patch.title !== undefined) item.title = patch.title;
+    if (patch.body !== undefined) item.body = patch.body;
+    if (patch.state !== undefined) item.state = patch.state;
+    if (patch.blocked !== undefined) item.blocked = patch.blocked;
+    if (patch.closed !== undefined) item.closed = patch.closed !== false;
+    if (patch.comment) {
+      const k = `${repo.owner}/${repo.name}#${number}`;
+      this.comments.set(k, [...(this.comments.get(k) ?? []), patch.comment]);
+    }
   }
 
   /** Test helper: a branch now exists on the remote at a new commit. */

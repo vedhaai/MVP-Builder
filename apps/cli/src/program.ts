@@ -5,7 +5,11 @@ import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
 import {
   Engine,
+  applyReplan,
   baseDir,
+  loadState,
+  requiresScopeApproval,
+  ReplanOp,
   nextSetup,
   validateSetupAnswer,
   type SetupKey,
@@ -16,11 +20,12 @@ import {
   renderPlanSummary,
   stateExists,
 } from "@mvpb/core";
-import { redact, runGit } from "@mvpb/providers-core";
+import { redact, runGit, type WorkItem } from "@mvpb/providers-core";
 import { parseGitHubRemote } from "@mvpb/provider-github";
 import { parseMvpbConfig, runChecks, summarize } from "@mvpb/verify";
 import { requiredCheckContext } from "./scaffold.js";
 import { publishDesign } from "./publish.js";
+import { syncBoard } from "./board.js";
 import { applySetup, answersFrom, gatherFacts, SETUP_KEYS } from "./setup.js";
 import { initWorkspace } from "./init.js";
 import { pushBranch } from "./push.js";
@@ -60,12 +65,13 @@ async function askOnTerminal(prompt: string): Promise<string | undefined> {
   }
 }
 
-function engineFor(ctx: CliContext): Engine {
+function engineFor(ctx: CliContext, getServices?: () => Services): Engine {
   if (!stateExists(ctx.root)) {
     throw new Error("No MVP Builder build here. Run mvpb init in an empty folder first.");
   }
   const readIfExists = (p: string) =>
     existsSync(join(ctx.root, p)) ? readFileSync(join(ctx.root, p), "utf8") : undefined;
+  let board: WorkItem[] | undefined;
   return new Engine(ctx.root, {
     fileExists: (p) => existsSync(join(ctx.root, p)),
     readFile: readIfExists,
@@ -82,7 +88,25 @@ function engineFor(ctx: CliContext): Engine {
       }
       return h.digest("hex");
     },
-    // measure/itemState/branchHead arrive with the build loop and providers (M4, M9)
+    // Does the recorded board item still exist? A lookup that cannot be made (offline, signed out)
+    // answers "unknown": verify must not claim an item is missing because the network is down.
+    itemState: async (externalId) => {
+      try {
+        const s = getServices?.();
+        const token = s ? await s.store.get("github") : undefined;
+        if (!s || !token) return "unknown";
+        const st = loadState(ctx.root);
+        const repos = st.setup["repos"] as Record<string, { owner: string; name: string }> | undefined;
+        const target = repos?.[String(st.setup["layout"]) === "separate" ? "spec" : "main"];
+        if (!target) return "unknown";
+        board ??= await s.providerFor(token).listWorkItems({ owner: target.owner, name: target.name });
+        const found = board.find((i) => String(i.number) === externalId);
+        return found ? (found.closed ? "closed" : "open") : undefined;
+      } catch {
+        return "unknown";
+      }
+    },
+    // measure/branchHead arrive with the build loop (M9)
   });
 }
 
@@ -94,6 +118,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
   const ctx: CliContext = { ...raw, out: (l) => raw.out(redact(l)) };
   let services: Services | undefined = raw.services;
   const svc = () => (services ??= defaultServices());
+  const eng = () => engineFor(ctx, svc);
   const program = new Command("mvpb")
     .description("MVP Builder: turn a requirement into a working MVP")
     .version(VERSION, "-v, --version")
@@ -203,7 +228,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
   const setup = program.command("setup").description("Setup questions: platform, account, repos, layout, stack");
 
   async function setupContext() {
-    const engine = engineFor(ctx);
+    const engine = eng();
     const state = engine.state;
     if (state.step !== "setup") {
       throw new Error(`Setup runs after the plan is approved. Current step: ${state.step}.`);
@@ -356,19 +381,87 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       if (!report.ok) process.exitCode = 1;
     });
 
+  const boardCmd = program.command("board").description("The epics, features and stories on the board");
+
+  boardCmd
+    .command("sync")
+    .description("Make the board match the plan (creates what is missing, updates what changed, never deletes)")
+    .action(async () => {
+      const engine = eng();
+      const state = engine.state;
+      if (!["board-sync", "build", "wave-review", "final-testing", "final-review"].includes(state.step)) {
+        throw new Error(`There are no stories to put on the board yet (step: ${state.step}).`);
+      }
+      const s = svc();
+      const token = await s.store.get("github");
+      if (!token) throw new Error("Not signed in. Run: mvpb login github");
+      const base = baseDir(state);
+      const read = (p: string) => (existsSync(join(ctx.root, p)) ? readFileSync(join(ctx.root, p), "utf8") : "");
+      const spec = parseSpec(read(`${base}/product-spec.json`)).spec;
+      const plan = spec ? parsePlan(read(`${base}/plan.json`), spec).plan : undefined;
+      if (!spec || !plan) throw new Error("The product spec or plan is invalid.");
+      const r = await syncBoard({ root: ctx.root, engine, provider: s.providerFor(token), spec, plan });
+      ctx.out(
+        `Board synced: ${r.created.length} created, ${r.updated.length} updated, ${r.closed.length} closed, ${r.unchanged} unchanged.` +
+          (r.orphans.length ? `
+Not in the plan any more (left alone, never deleted): ${r.orphans.join(", ")}` : "") +
+          (r.duplicates.length ? `
+WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")}` : ""),
+      );
+      if (r.duplicates.length) process.exitCode = 1;
+      if (engine.state.step === "board-sync") {
+        engine.completeCliStep("board-sync");
+        ctx.out("Next: build. Run /mvpb:continue.");
+      }
+    });
+
+  program
+    .command("replan <file>")
+    .description("Apply a replan diff (keep, modify, split, add, remove) against existing story IDs")
+    .action(async (file: string) => {
+      const engine = eng();
+      const state = engine.state;
+      if (Object.keys(state.stories).length === 0) throw new Error("There is no plan to change yet.");
+      const path = resolve(ctx.root, file);
+      const ops = JSON.parse(readFileSync(path, "utf8")) as unknown;
+      if (!Array.isArray(ops)) throw new Error("A replan is a JSON array of operations.");
+      const parsed = ops.map((o) => ReplanOp.parse(o));
+      let scopeApproved = false;
+      if (requiresScopeApproval(parsed)) {
+        const adds = parsed.filter((o) => o.op === "add").length;
+        const removes = parsed.filter((o) => o.op === "remove").length;
+        const answer = await (ctx.ask ?? askOnTerminal)(
+          `This replan changes scope (${adds} added, ${removes} removed, requirements changed). Type "approve" to accept: `,
+        );
+        if (answer === undefined) {
+          ctx.out("A scope change needs your approval in an interactive terminal. Run `mvpb replan` yourself.");
+          process.exitCode = 1;
+          return;
+        }
+        if (answer.trim().toLowerCase() !== "approve") {
+          ctx.out("Replan not approved.");
+          process.exitCode = 1;
+          return;
+        }
+        scopeApproved = true;
+      }
+      engine.replaceStories(applyReplan(state, parsed, { scopeApproved }));
+      ctx.out(`Replan applied (${parsed.length} operations). Run: mvpb board sync`);
+    });
+
   const ci = program.command("ci").description("How merges are checked: GitHub Actions, or the CLI-posted mvpb/checks status");
 
   ci.command("status")
     .description("Show which check branch protection requires")
     .action(() => {
-      const mode = engineFor(ctx).state.setup["ciMode"] === "mvpb-checks" ? "mvpb-checks" : "actions";
+      const mode = eng().state.setup["ciMode"] === "mvpb-checks" ? "mvpb-checks" : "actions";
       ctx.out(`CI mode: ${mode}. Required check: ${requiredCheckContext(mode)}`);
     });
 
   ci.command("fallback")
     .description("Use the CLI-posted mvpb/checks status (for example when Actions minutes run out)")
     .action(() => {
-      engineFor(ctx).updateSetup({ ciMode: "mvpb-checks" });
+      eng().updateSetup({ ciMode: "mvpb-checks" });
       ctx.out(
         "CI mode set to mvpb-checks: merges will wait for the mvpb/checks status that `mvpb checks --post` posts.\n" +
           "Note: branch protection on GitHub still requires the old check until it is updated (not automated yet).",
@@ -382,7 +475,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .description("Give guidance and ask for another design attempt")
     .requiredOption("--note <guidance>", "what the designer should do differently")
     .action((o: { note: string }) => {
-      engineFor(ctx).retryReview(o.note);
+      eng().retryReview(o.note);
       ctx.out("Design reopened with your guidance. Run /mvpb:continue.");
     });
 
@@ -391,7 +484,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .description("Accept the design although the reviewer rejected it. Must be run by the user in a terminal.")
     .requiredOption("--note <reason>", "why the design is acceptable as it is")
     .action(async (o: { note: string }) => {
-      const engine = engineFor(ctx);
+      const engine = eng();
       const answer = await (ctx.ask ?? askOnTerminal)(`Type "override" to accept the design despite the failed reviews (${o.note}): `);
       if (answer === undefined) {
         ctx.out("Overriding a review needs an interactive terminal. Run this yourself in a terminal.");
@@ -416,7 +509,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       if (!token) throw new Error("Not signed in. Run: mvpb login github");
       const r = await publishDesign({
         root: ctx.root,
-        engine: engineFor(ctx),
+        engine: eng(),
         provider: s.providerFor(token),
         store: s.store,
         git: s.git ?? runGit,
@@ -429,7 +522,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .command("approve")
     .description("Approve the plan or design. Must be run by the user in a terminal.")
     .action(async () => {
-      const engine = engineFor(ctx);
+      const engine = eng();
       const target = engine.approvalTarget();
       if (!target) {
         ctx.out(`Nothing to approve right now (step: ${engine.state.step}).`);
@@ -495,7 +588,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .description("Verify, then print the next step")
     .option("--json", "machine-readable output")
     .action(async (o: { json?: boolean }) => {
-      const engine = engineFor(ctx);
+      const engine = eng();
       const v = await engine.verify();
       if (!v.ok) {
         print(
@@ -524,7 +617,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .option("--manual", "story was fixed by hand; the CLI still measures it")
     .option("--json", "machine-readable output")
     .action(async (target: string, o: { wave?: number; json?: boolean }) => {
-      const r = await engineFor(ctx).done(target, o.wave === undefined ? {} : { wave: o.wave });
+      const r = await eng().done(target, o.wave === undefined ? {} : { wave: o.wave });
       print(
         ctx,
         !!o.json,
@@ -541,7 +634,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .description("Progress, current step and story, blocked stories, pause reason")
     .option("--json", "machine-readable output")
     .action((o: { json?: boolean }) => {
-      const s = engineFor(ctx).status();
+      const s = eng().status();
       print(
         ctx,
         !!o.json,
@@ -558,7 +651,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .description("Reconcile state against reality")
     .option("--json", "machine-readable output")
     .action(async (o: { json?: boolean }) => {
-      const v = await engineFor(ctx).verify();
+      const v = await eng().verify();
       print(
         ctx,
         !!o.json,
@@ -575,7 +668,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .description("Retry a blocked story with guidance (attempt counter resets)")
     .requiredOption("--note <guidance>", "guidance for the retry")
     .action((id: string, o: { note: string }) => {
-      engineFor(ctx).unblock(id, o.note);
+      eng().unblock(id, o.note);
       ctx.out(`${id} unblocked.`);
     });
 
@@ -583,7 +676,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .command("descope <story>")
     .description("Remove a story from scope")
     .action((id: string) => {
-      engineFor(ctx).descope(id);
+      eng().descope(id);
       ctx.out(`${id} descoped by user.`);
     });
 

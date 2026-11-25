@@ -123,6 +123,64 @@ describe("GitHub provider specifics", () => {
     for (const c of ["failure", "cancelled", "timed_out", "action_required"]) expect(runState("completed", c)).toBe("failure");
   });
 
+  describe("work items on GitHub", () => {
+    async function setup(over: FakeApiOptions = {}) {
+      const w = world(over);
+      const repo = { owner: "alice", name: "board" };
+      await w.provider.createRepo(repo.owner, repo.name);
+      const board = await w.provider.createBoard("alice", "Board", { linkRepo: repo });
+      return { ...w, repo, board };
+    }
+
+    test("identity lives in labels: kind, CLI ID, state, blocked; the repo's other issues are ignored", async () => {
+      const { api, provider, repo, board } = await setup();
+      const item = await provider.createWorkItem(repo, board, { kind: "story", cliId: "S-001", title: "Create task", body: "b" });
+      const created = (api as unknown as { issues: Map<string, { labels: { name: string }[] }[]> }).issues.get("alice/board")![0]!;
+      expect(created.labels.map((l) => l.name).sort()).toEqual(["mvpb", "mvpb-id:S-001", "mvpb-state:todo", "mvpb:story"]);
+      await provider.updateWorkItem(repo, item.number, { state: "in_review", blocked: true });
+      expect(created.labels.map((l) => l.name).sort()).toEqual(["mvpb", "mvpb-blocked", "mvpb-id:S-001", "mvpb-state:in-review", "mvpb:story"]);
+      // an unrelated issue without our labels is not ours
+      (api as unknown as { issues: Map<string, unknown[]> }).issues.get("alice/board")!.push({ number: 2, id: 2, node_id: "I2", title: "bug", body: "", state: "open", state_reason: null, labels: [{ name: "bug" }] });
+      expect((await provider.listWorkItems(repo)).map((i) => i.cliId)).toEqual(["S-001"]);
+    });
+
+    test("closing uses a reason, and a comment explains it", async () => {
+      const { api, provider, repo } = await setup();
+      const item = await provider.createWorkItem(repo, undefined, { kind: "story", cliId: "S-002", title: "t", body: "" });
+      await provider.updateWorkItem(repo, item.number, { closed: "not_planned", comment: "Removed from scope" });
+      const raw = (api as unknown as { issues: Map<string, { state: string; state_reason: string }[]> }).issues.get("alice/board")![0]!;
+      expect(raw).toMatchObject({ state: "closed", state_reason: "not_planned" });
+      expect(api.issueComments.get("alice/board#1")).toEqual(["Removed from scope"]);
+    });
+
+    test("children are linked as sub-issues; without that API the item is still created", async () => {
+      const a = await setup();
+      const epic = await a.provider.createWorkItem(a.repo, a.board, { kind: "epic", cliId: "E1", title: "e", body: "" });
+      const feat = await a.provider.createWorkItem(a.repo, a.board, { kind: "feature", cliId: "F1", title: "f", body: "Part of #1", parent: { number: epic.number } });
+      expect(a.api.subIssueLinks).toEqual([{ parent: 1, childId: 9002 }]);
+      expect(feat.cliId).toBe("F1");
+
+      const b = await setup();
+      b.api.subIssues = false;
+      const e2 = await b.provider.createWorkItem(b.repo, b.board, { kind: "epic", cliId: "E1", title: "e", body: "" });
+      await expect(b.provider.createWorkItem(b.repo, b.board, { kind: "feature", cliId: "F1", title: "f", body: "Part of #1", parent: { number: e2.number } })).resolves.toMatchObject({ cliId: "F1" });
+    });
+
+    test("items go on the Project and their Status column follows the state; a missing option falls back", async () => {
+      const { api, provider, repo, board } = await setup();
+      const item = await provider.createWorkItem(repo, board, { kind: "story", cliId: "S-003", title: "t", body: "" });
+      expect(api.projectItems).toHaveLength(1);
+      expect(api.projectItems[0]!.status).toBe("Todo");
+      await provider.updateWorkItem(repo, item.number, { state: "in_progress" }, board);
+      expect(api.projectItems[0]!.status).toBe("In Progress");
+      await provider.updateWorkItem(repo, item.number, { state: "in_review" }, board); // no "In Review" column
+      expect(api.projectItems[0]!.status).toBe("In Progress");
+      await provider.updateWorkItem(repo, item.number, { state: "done", closed: "completed" }, board);
+      expect(api.projectItems[0]!.status).toBe("Done");
+      expect(api.projectItems).toHaveLength(1); // never added twice
+    });
+  });
+
   test("ProviderError is what callers see", async () => {
     const { provider } = world();
     await expect(provider.createRepo("locked", "z")).rejects.toBeInstanceOf(ProviderError);

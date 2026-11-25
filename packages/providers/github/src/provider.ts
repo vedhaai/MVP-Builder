@@ -97,6 +97,19 @@ function toWorkItem(i: IssueLike): WorkItem | undefined {
   };
 }
 
+const RULESET_NAME = "mvpb: protect main";
+
+/** The rules on main: PRs only, no force pushes or deletion, and the required status checks. */
+function mainRules(requiredChecks: string[]): Record<string, unknown>[] {
+  const checks = requiredChecks.map((context) => ({ context }));
+  return [
+    { type: "deletion" },
+    { type: "non_fast_forward" },
+    { type: "pull_request", parameters: { required_approving_review_count: 0, dismiss_stale_reviews_on_push: false, require_code_owner_review: false, require_last_push_approval: false, required_review_thread_resolution: false } },
+    ...(checks.length ? [{ type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: checks } }] : []),
+  ];
+}
+
 /** GitHub check run status and conclusion -> the single state the rest of MVP Builder uses. */
 export function runState(status: string, conclusion: string | null): CheckState {
   if (status !== "completed") return "pending";
@@ -231,18 +244,13 @@ export class GitHubProvider implements Provider {
    */
   async protectMain(repo: RepoRef, opts: { requiredChecks?: string[] } = {}): Promise<ProtectResult> {
     const checks = (opts.requiredChecks ?? []).map((context) => ({ context }));
-    const rules: Record<string, unknown>[] = [
-      { type: "deletion" },
-      { type: "non_fast_forward" },
-      { type: "pull_request", parameters: { required_approving_review_count: 0, dismiss_stale_reviews_on_push: false, require_code_owner_review: false, require_last_push_approval: false, required_review_thread_resolution: false } },
-      ...(checks.length ? [{ type: "required_status_checks", parameters: { strict_required_status_checks_policy: false, required_status_checks: checks } }] : []),
-    ];
+    const rules = mainRules(opts.requiredChecks ?? []);
     let reason = "";
     try {
       await this.call(() =>
         this.octokit.request("POST /repos/{owner}/{repo}/rulesets", {
           ...gh(repo),
-          name: "mvpb: protect main",
+          name: RULESET_NAME,
           target: "branch",
           enforcement: "active",
           conditions: { ref_name: { include: ["refs/heads/main"], exclude: [] } },
@@ -271,6 +279,44 @@ export class GitHubProvider implements Provider {
     } catch (e) {
       if (!(e instanceof ProviderError) || !["forbidden", "not_found", "conflict"].includes(e.code)) throw e;
       return { protected: false, method: "none", reason: `${reason}; ${e.message}` };
+    }
+  }
+
+  /** Update the ruleset this provider created; fall back to classic protection. */
+  async updateRequiredChecks(repo: RepoRef, checks: string[]): Promise<ProtectResult> {
+    try {
+      const { data } = await this.call(() => this.octokit.request("GET /repos/{owner}/{repo}/rulesets", gh(repo) as never));
+      const mine = (data as { id: number; name: string }[]).find((r) => r.name === RULESET_NAME);
+      if (mine) {
+        await this.call(() =>
+          this.octokit.request("PUT /repos/{owner}/{repo}/rulesets/{ruleset_id}", {
+            ...gh(repo),
+            ruleset_id: mine.id,
+            name: RULESET_NAME,
+            target: "branch",
+            enforcement: "active",
+            conditions: { ref_name: { include: ["refs/heads/main"], exclude: [] } },
+            rules: mainRules(checks),
+          } as never),
+        );
+        return { protected: true, method: "ruleset" };
+      }
+    } catch (e) {
+      if (!(e instanceof ProviderError) || !["forbidden", "not_found"].includes(e.code)) throw e;
+    }
+    try {
+      await this.call(() =>
+        this.octokit.request("PATCH /repos/{owner}/{repo}/branches/{branch}/protection/required_status_checks", {
+          ...gh(repo),
+          branch: "main",
+          strict: false,
+          checks: checks.map((context) => ({ context })),
+        } as never),
+      );
+      return { protected: true, method: "branch-protection" };
+    } catch (e) {
+      if (!(e instanceof ProviderError) || !["forbidden", "not_found", "conflict"].includes(e.code)) throw e;
+      return { protected: false, method: "none", reason: `main has no rule this tool can update: ${e.message}` };
     }
   }
 

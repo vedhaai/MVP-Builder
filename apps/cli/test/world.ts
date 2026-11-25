@@ -1,9 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect } from "vitest";
 import { loadState } from "@mvpb/core";
+import type { CommandRunner } from "@mvpb/verify";
 import { FakeProvider, MemoryTokenStore, runGit, type GitResult, type Provider } from "@mvpb/providers-core";
 import { pollForToken, requestDeviceCode } from "@mvpb/provider-github";
 import { buildProgram } from "../src/program.js";
@@ -32,6 +33,16 @@ export const GOOD_STORIES = {
   ],
 };
 
+export const SEPARATE_STORIES = {
+  stories: [
+    { key: "w0-scaffold", title: "Scaffold and CI", acceptance: ["Both apps build", "CI is green"], dependsOn: [], repos: ["web", "api"], points: 3, wave: 0, requirements: [] },
+    { key: "w1-tasks", title: "Create tasks", acceptance: ["A member can add a task"], dependsOn: ["w0-scaffold"], repos: ["web", "api"], points: 5, wave: 1, requirements: ["R1"] },
+    { key: "w1-invites", title: "Invite members", acceptance: ["An admin can invite by email"], dependsOn: ["w0-scaffold"], repos: ["api"], points: 3, wave: 1, requirements: ["R2"] },
+  ],
+};
+
+export type Layout = "monorepo" | "separate";
+
 export interface World {
   root: string;
   lines: string[];
@@ -40,15 +51,21 @@ export interface World {
   /** What the user types when asked to confirm; undefined means no terminal. */
   answer: { value: string | undefined };
   gitLog: string[][];
+  /** Controls the fake check runner and git rebase. */
+  ci: { failUnit: boolean; ran: string[]; rebaseConflict: boolean };
+  /** Write files into a repo folder and commit them on the current branch. */
+  commit(dir: string, files: Record<string, string>, message?: string): void;
   run(...args: string[]): Promise<unknown>;
   all(): string;
   last(): string;
   base(): string;
   setProvider(p: FakeProvider): void;
   /** Take the build from nothing to the point where stories are about to be written. */
-  reachStories(): Promise<void>;
+  reachStories(layout?: Layout): Promise<void>;
   /** ...and on to the board-sync step (stories imported). */
-  reachBoardSync(): Promise<void>;
+  reachBoardSync(layout?: Layout): Promise<void>;
+  /** ...and through board sync, so the build can start. */
+  reachBuild(layout?: Layout): Promise<void>;
   cleanup(): void;
 }
 
@@ -61,6 +78,32 @@ export function createWorld(): World {
     provider: new FakeProvider(),
     answer: { value: "approve" as string | undefined },
     gitLog: [] as string[][],
+    ci: { failUnit: false, ran: [] as string[], rebaseConflict: false },
+  };
+  const pushedBranch = new Map<string, string>();
+
+  /** Pretends to run the template's commands; each one writes the report the real tool would. */
+  const runCommand: CommandRunner = async (command, { cwd }) => {
+    w.ci.ran.push(command);
+    const write = (rel: string, text: string) => {
+      mkdirSync(dirname(join(cwd, rel)), { recursive: true });
+      writeFileSync(join(cwd, rel), text);
+    };
+    const unit = (failed: number) => JSON.stringify({ numTotalTests: 12, numPassedTests: 12 - failed, numFailedTests: failed, numPendingTests: 0, numTodoTests: 0 });
+    if (command === "pnpm test:json") {
+      // monorepo layout writes per app; a separate repo writes one report at its root
+      if (existsSync(join(cwd, "apps"))) {
+        write("apps/api/.mvpb-results/unit.json", unit(w.ci.failUnit ? 2 : 0));
+        write("apps/web/.mvpb-results/unit.json", unit(0));
+      }
+      if (!existsSync(join(cwd, "apps"))) write(".mvpb-results/unit.json", unit(w.ci.failUnit ? 2 : 0));
+    }
+    if (command.includes("pnpm e2e")) {
+      const e2e = JSON.stringify({ stats: { expected: 6, unexpected: 0, skipped: 0, flaky: 0 } });
+      if (existsSync(join(cwd, "apps"))) write("apps/web/.mvpb-results/e2e.json", e2e);
+      else write(".mvpb-results/e2e.json", e2e);
+    }
+    return { code: 0, output: `ok ${command}` };
   };
 
   const fakeGit: Services["git"] = async (args, opts): Promise<GitResult> => {
@@ -77,12 +120,16 @@ export function createWorld(): World {
     }
     if (args[0] === "push") {
       const branch = args.at(-1)!;
+      pushedBranch.set(opts.cwd, branch);
       if (branch === "main") w.provider.markPushed(refOf());
       else w.provider.pushBranch(refOf(), branch);
       return { code: 0, stdout: "", stderr: "" };
     }
     if (args[0] === "fetch") return { code: 0, stdout: "", stderr: "" };
-    if (args[0] === "merge") return runGit(["merge", "--ff-only", "mvpb/design"], opts);
+    // the server merged the PR; locally that is a fast-forward to the pushed branch
+    if (args[0] === "merge") return runGit(["merge", "--ff-only", pushedBranch.get(opts.cwd) ?? "mvpb/design"], opts);
+    if (args[0] === "rebase" && args[1] === "--abort") return { code: 0, stdout: "", stderr: "" };
+    if (args[0] === "rebase") return w.ci.rebaseConflict ? { code: 1, stdout: "", stderr: "CONFLICT" } : { code: 0, stdout: "", stderr: "" };
     return runGit(args, opts);
   };
 
@@ -93,10 +140,19 @@ export function createWorld(): World {
     requestDeviceCode,
     pollForToken,
     git: fakeGit,
+    runCommand,
   });
 
   const world: World = {
     ...w,
+    commit(dir, files, message = "work") {
+      for (const [rel, text] of Object.entries(files)) {
+        mkdirSync(dirname(join(root, dir, rel)), { recursive: true });
+        writeFileSync(join(root, dir, rel), text);
+      }
+      execFileSync("git", ["-C", join(root, dir), "add", "-A"]);
+      execFileSync("git", ["-C", join(root, dir), "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", message]);
+    },
     run: (...args) =>
       buildProgram({ root, out: (l) => w.lines.push(l), services: services(), ask: async () => w.answer.value }).parseAsync(["node", "mvpb", ...args]),
     all: () => w.lines.join("\n"),
@@ -106,7 +162,7 @@ export function createWorld(): World {
       w.provider = p;
       (world as { provider: FakeProvider }).provider = p;
     },
-    async reachStories() {
+    async reachStories(layout = "monorepo") {
       await w.store.set("github", TOKEN);
       w.answer.value = "approve";
       await world.run("init");
@@ -116,6 +172,11 @@ export function createWorld(): World {
       put(root, `${DRAFT}/plan.json`, validPlan);
       await world.run("done", "plan");
       await world.run("approve");
+      if (layout === "separate") {
+        for (const [k, v] of [["platform", "github"], ["name", "shop"], ["owner", "alice"], ["repoMode", "create-new"], ["layout", "separate"]] as const) {
+          await world.run("setup", "answer", k, v);
+        }
+      }
       await world.run("setup", "defaults");
       await world.run("setup", "apply");
       const b = world.base();
@@ -133,18 +194,27 @@ export function createWorld(): World {
       });
       await world.run("done", "plan-review");
       await world.run("approve");
-      await world.run("publish"); // waiting for the check
-      const pr = (await w.provider.findOpenPullRequest({ owner: "alice", name: "team-task-tracker" }, "mvpb/design"))!;
-      await w.provider.postStatus({ owner: "alice", name: "team-task-tracker" }, pr.headSha, "success", "checks");
-      await world.run("publish");
+      await world.run("publish"); // the spec repo merges at once; a monorepo waits for the check
+      if (loadState(root).step === "publish-design") {
+        const repoName = ((loadState(root).setup["repos"] as Record<string, { name: string }>)["main"])!.name;
+        const pr = (await w.provider.findOpenPullRequest({ owner: "alice", name: repoName }, "mvpb/design"))!;
+        await w.provider.postStatus({ owner: "alice", name: repoName }, pr.headSha, "success", "checks");
+        await world.run("publish");
+      }
       expect(loadState(root).step).toBe("stories");
       w.lines.length = 0;
     },
-    async reachBoardSync() {
-      await world.reachStories();
-      put(root, `${world.base()}/stories.json`, GOOD_STORIES);
+    async reachBoardSync(layout = "monorepo") {
+      await world.reachStories(layout);
+      put(root, `${world.base()}/stories.json`, layout === "separate" ? SEPARATE_STORIES : GOOD_STORIES);
       await world.run("done", "stories");
       expect(loadState(root).step).toBe("board-sync");
+      w.lines.length = 0;
+    },
+    async reachBuild(layout = "monorepo") {
+      await world.reachBoardSync(layout);
+      await world.run("board", "sync");
+      expect(loadState(root).step).toBe("build");
       w.lines.length = 0;
     },
     cleanup() {

@@ -60,6 +60,8 @@ function storyView(s: Story): Pick<Desired, "state" | "blocked" | "closed" | "cl
       return { state: "done", blocked: false, closed: "completed" };
     case "in_progress":
       return { state: "in_progress", blocked: false, closed: false };
+    case "in_review":
+      return { state: "in_review", blocked: false, closed: false };
     case "blocked":
       return { state: "in_progress", blocked: true, closed: false };
     case "descoped":

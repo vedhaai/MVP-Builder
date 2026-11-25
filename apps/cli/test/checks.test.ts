@@ -160,7 +160,7 @@ describe("mvpb ci", () => {
     await run(services(), "ci", "status");
     expect(lines.at(-1)).toBe("CI mode: actions. Required check: checks");
     await run(services(), "ci", "fallback");
-    expect(all()).toContain("not automated yet");
+    expect(all()).toContain("CI mode: mvpb-checks.");
     await run(services(), "ci", "status");
     expect(lines.at(-1)).toBe("CI mode: mvpb-checks. Required check: mvpb/checks");
   });

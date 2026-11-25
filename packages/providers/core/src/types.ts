@@ -54,6 +54,8 @@ export interface RepoHost {
   getRepo(owner: string, name: string): Promise<Repo | undefined>;
   /** Call after the default branch exists. Reports honestly when the plan does not allow it. */
   protectMain(repo: RepoRef, opts?: { requiredChecks?: string[] }): Promise<ProtectResult>;
+  /** Change which status checks main requires (switching between CI and the CLI-posted status). */
+  updateRequiredChecks(repo: RepoRef, checks: string[]): Promise<ProtectResult>;
 }
 
 export interface Board {

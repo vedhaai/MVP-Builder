@@ -11,8 +11,16 @@ import { parseStories } from "./stories.js";
 export const MAX_ATTEMPTS = 3;
 
 export interface Measurement {
+  /** false is a failed attempt (counts toward the 3). */
   passed: boolean;
   detail?: string;
+  /**
+   * What a pass means: "merged" (default), "in_review" (PR open, waiting for the provider's
+   * check), or "waiting" (nothing failed, but the CLI cannot proceed yet; no attempt is spent).
+   */
+  status?: "merged" | "in_review" | "waiting";
+  /** Story fields the CLI learned (PR numbers, baseline, integrity decisions). */
+  updates?: Partial<Story>;
 }
 
 /** Everything the engine needs from the outside world. Fakes implement it in tests. */
@@ -42,12 +50,14 @@ export type NextResult =
       outputs: string[];
       storyId?: string;
       wave?: number;
+      /** The story is built and checked; it waits for the provider's check and the merge. */
+      awaitingMerge?: boolean;
     }
   | { kind: "paused"; reason: string }
   | { kind: "complete" };
 
 export type DoneResult =
-  | { ok: true; next: StepName | "complete" }
+  | { ok: true; next: StepName | "complete"; note?: string }
   | { ok: false; reason: string; missing?: string[] };
 
 const SATISFIED = new Set(["merged", "descoped", "removed", "split"]);
@@ -135,12 +145,13 @@ export class Engine {
 
     // 2. a story that does not depend on a blocked one, in any wave
     const ready = stories
-      .filter((s) => s.status === "todo" || s.status === "in_progress")
+      .filter((s) => s.status === "todo" || s.status === "in_progress" || s.status === "in_review")
       .filter((s) => !bad.has(s.id))
       .filter((s) => s.dependsOn.every((d) => SATISFIED.has(state.stories[d]?.status ?? "removed")))
       .sort(
         (a, b) =>
-          Number(b.status === "in_progress") - Number(a.status === "in_progress") ||
+          // finish what is in flight (and merge what is in review) before starting something new
+          Number(b.status !== "todo") - Number(a.status !== "todo") ||
           a.wave - b.wave ||
           a.id.localeCompare(b.id),
       );
@@ -153,14 +164,18 @@ export class Engine {
         this.save(next);
       }
       const def = STEP_DEFS.build;
+      const waiting = pick.status === "in_review";
       return {
         kind: "step",
         step: "build",
-        role: def.role,
-        description: def.description,
+        role: waiting ? "cli" : def.role,
+        description: waiting
+          ? `${pick.id} is built and checked. Run \`mvpb done ${pick.id}\` to see whether CI is green and merge it.`
+          : def.description,
         outputs: [],
         storyId: pick.id,
         wave: pick.wave,
+        ...(waiting ? { awaitingMerge: true } : {}),
       };
     }
 
@@ -353,7 +368,7 @@ export class Engine {
     const story = state.stories[id];
     if (!story) return { ok: false, reason: `Unknown story ${id}` };
     if (state.step !== "build") return { ok: false, reason: "Not in the build phase" };
-    if (story.status !== "in_progress") {
+    if (story.status !== "in_progress" && story.status !== "in_review") {
       return { ok: false, reason: `${id} is ${story.status}, not in progress` };
     }
     if (!this.ports.measure) return { ok: false, reason: "No measurement available" };
@@ -361,21 +376,31 @@ export class Engine {
     const result = await this.ports.measure(story);
     const next = structuredClone(state);
     const s = next.stories[id]!;
+    if (result.updates) {
+      for (const [k, v] of Object.entries(result.updates)) if (v !== undefined) (s as Record<string, unknown>)[k] = v;
+    }
+
+    if (result.status === "waiting") {
+      this.save(next);
+      return { ok: false, reason: result.detail ?? "Not ready yet" };
+    }
     if (result.passed) {
-      s.status = "merged";
-      delete next.pauseReason;
-    } else {
-      s.attempts += 1;
-      s.note = result.detail;
-      if (s.attempts >= MAX_ATTEMPTS) {
-        s.status = "blocked";
-        next.pauseReason = `${id} blocked after ${MAX_ATTEMPTS} failed attempts`;
-      }
+      const to = result.status ?? "merged";
+      s.status = to;
+      delete s.note;
+      if (to === "merged") delete next.pauseReason;
+      this.save(next);
+      return { ok: true, next: "build", ...(result.detail ? { note: result.detail } : {}) };
+    }
+    s.attempts += 1;
+    s.note = result.detail;
+    if (s.status === "in_review") s.status = "in_progress"; // fix it on the same branch and PR
+    if (s.attempts >= MAX_ATTEMPTS) {
+      s.status = "blocked";
+      next.pauseReason = `${id} blocked after ${MAX_ATTEMPTS} failed attempts`;
     }
     this.save(next);
-    return result.passed
-      ? { ok: true, next: "build" }
-      : { ok: false, reason: result.detail ?? "Checks failed" };
+    return { ok: false, reason: result.detail ?? "Checks failed" };
   }
 
   /**

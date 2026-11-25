@@ -31,7 +31,7 @@ export class FakeGithubApi {
   readonly repos = new Map<string, Repo>();
   readonly requests: string[] = [];
   readonly projects: { ownerId: string; title: string; repositoryId: string | null }[] = [];
-  readonly protections: { kind: string; repo: string; checks: string[] }[] = [];
+  readonly protections: { kind: string; repo: string; checks: string[]; id?: number }[] = [];
   private statuses = new Map<string, { context: string; state: string }[]>();
   // (pull requests, branches and check runs are declared further down)
   private limited = false;
@@ -178,8 +178,25 @@ export class FakeGithubApi {
       if (!r) return json(404, { message: "Not Found" });
       if (this.freePlan && r.private) return json(403, { message: "Upgrade to GitHub Pro or make this repository public to enable this feature." });
       const checks = (body["rules"] as any[]).flatMap((x) => x.parameters?.required_status_checks ?? []).map((c) => c.context);
-      this.protections.push({ kind: "ruleset", repo: `${m[1]}/${m[2]}`, checks });
-      return json(201, { id: 1 });
+      const id = this.protections.length + 1;
+      this.protections.push({ kind: "ruleset", repo: `${m[1]}/${m[2]}`, checks, id });
+      return json(201, { id });
+    }
+    if (method === "GET" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/rulesets$/))) {
+      const key = `${m[1]}/${m[2]}`;
+      return json(200, this.protections.filter((p) => p.repo === key && p.kind === "ruleset").map((p) => ({ id: p.id, name: "mvpb: protect main" })));
+    }
+    if (method === "PUT" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/rulesets\/(\d+)$/))) {
+      const p = this.protections.find((x) => x.kind === "ruleset" && x.id === Number(m![3]));
+      if (!p) return json(404, { message: "Not Found" });
+      p.checks = (body["rules"] as any[]).flatMap((x) => x.parameters?.required_status_checks ?? []).map((c) => c.context);
+      return json(200, { id: p.id });
+    }
+    if (method === "PATCH" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/branches\/main\/protection\/required_status_checks$/))) {
+      const p = this.protections.find((x) => x.kind === "branch-protection" && x.repo === `${m![1]}/${m![2]}`);
+      if (!p) return json(404, { message: "Branch not protected" });
+      p.checks = ((body["checks"] ?? []) as { context: string }[]).map((c) => c.context);
+      return json(200, {});
     }
     if (method === "PUT" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/branches\/main\/protection$/))) {
       const r = this.repos.get(`${m[1]}/${m[2]}`);

@@ -197,7 +197,15 @@ export class FakeProvider implements Provider {
     return p ? structuredClone(p) : undefined;
   }
 
+  private mergeFailures: string[] = [];
+  /** Test helper: the next merge is refused with this message (for example a conflict). */
+  failNextMerge(message: string): void {
+    this.mergeFailures.push(message);
+  }
+
   async mergePullRequest(repo: RepoRef, number: number): Promise<void> {
+    const failure = this.mergeFailures.shift();
+    if (failure) throw new ProviderError("conflict", failure);
     const p = this.list(repo).find((x) => x.number === number);
     if (!p) throw new ProviderError("not_found", "pull request not found");
     if (p.state !== "open") throw new ProviderError("conflict", `pull request is ${p.state}`);
@@ -208,6 +216,15 @@ export class FakeProvider implements Provider {
       throw new ProviderError("conflict", `Required status checks are not passing: ${missing.join(", ")}`);
     }
     p.state = "merged";
+  }
+
+  async updateRequiredChecks(repo: RepoRef, checks: string[]): Promise<ProtectResult> {
+    const k = `${repo.owner}/${repo.name}`;
+    if (!this.protectedRepos.has(k)) {
+      return { protected: false, method: "none", reason: "main is not protected, so there is no rule to update" };
+    }
+    this.protectedRepos.set(k, checks);
+    return { protected: true, method: "ruleset" };
   }
 
   async canCreateBoard(owner: string) {

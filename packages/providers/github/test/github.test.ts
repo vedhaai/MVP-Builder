@@ -49,7 +49,7 @@ describe("GitHub provider specifics", () => {
     const paid = world();
     await paid.provider.createRepo("alice", "p", { private: true });
     expect(await paid.provider.protectMain({ owner: "alice", name: "p" }, { requiredChecks: ["mvpb/checks"] })).toEqual({ protected: true, method: "ruleset" });
-    expect(paid.api.protections).toEqual([{ kind: "ruleset", repo: "alice/p", checks: ["mvpb/checks"] }]);
+    expect(paid.api.protections).toEqual([{ kind: "ruleset", repo: "alice/p", checks: ["mvpb/checks"], id: 1 }]);
 
     const free = world({ freePlan: true });
     await free.provider.createRepo("alice", "priv", { private: true });
@@ -61,6 +61,19 @@ describe("GitHub provider specifics", () => {
 
     await free.provider.createRepo("alice", "pub", { private: false });
     expect((await free.provider.protectMain({ owner: "alice", name: "pub" })).protected).toBe(true);
+  });
+
+  test("switching the required check updates the ruleset in place, or classic protection, or says it cannot", async () => {
+    const paid = world();
+    await paid.provider.createRepo("alice", "p", { private: false });
+    await paid.provider.protectMain({ owner: "alice", name: "p" }, { requiredChecks: ["checks"] });
+    expect(await paid.provider.updateRequiredChecks({ owner: "alice", name: "p" }, ["mvpb/checks"])).toEqual({ protected: true, method: "ruleset" });
+    expect(paid.api.protections).toEqual([{ kind: "ruleset", repo: "alice/p", checks: ["mvpb/checks"], id: 1 }]); // updated, not duplicated
+
+    const unprotected = world();
+    await unprotected.provider.createRepo("alice", "q", { private: false });
+    const r = await unprotected.provider.updateRequiredChecks({ owner: "alice", name: "q" }, ["mvpb/checks"]);
+    expect(r).toMatchObject({ protected: false, method: "none" });
   });
 
   test("a rate limit is waited out using retry-after, then succeeds", async () => {

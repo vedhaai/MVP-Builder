@@ -26,6 +26,7 @@ import { parseMvpbConfig, runChecks, summarize } from "@mvpb/verify";
 import { requiredCheckContext } from "./scaffold.js";
 import { publishDesign } from "./publish.js";
 import { syncBoard } from "./board.js";
+import { measureStory, prepareStory } from "./story.js";
 import { applySetup, answersFrom, gatherFacts, SETUP_KEYS } from "./setup.js";
 import { initWorkspace } from "./init.js";
 import { pushBranch } from "./push.js";
@@ -72,7 +73,7 @@ function engineFor(ctx: CliContext, getServices?: () => Services): Engine {
   const readIfExists = (p: string) =>
     existsSync(join(ctx.root, p)) ? readFileSync(join(ctx.root, p), "utf8") : undefined;
   let board: WorkItem[] | undefined;
-  return new Engine(ctx.root, {
+  const engine: Engine = new Engine(ctx.root, {
     fileExists: (p) => existsSync(join(ctx.root, p)),
     readFile: readIfExists,
     listFiles: (dir) => listFilesUnder(join(ctx.root, dir)),
@@ -106,8 +107,18 @@ function engineFor(ctx: CliContext, getServices?: () => Services): Engine {
         return "unknown";
       }
     },
-    // measure/branchHead arrive with the build loop (M9)
+    // Finishing a story is measured here, by the CLI and the provider, never by the agent's word.
+    measure: async (story) => {
+      const s = getServices?.();
+      const token = s ? await s.store.get("github") : undefined;
+      if (!s || !token) throw new Error("Not signed in. Run: mvpb login github");
+      return measureStory(
+        { root: ctx.root, engine, provider: s.providerFor(token), store: s.store, git: s.git ?? runGit, ...(s.runCommand ? { run: s.runCommand } : {}) },
+        story,
+      );
+    },
   });
+  return engine;
 }
 
 const print = (ctx: CliContext, json: boolean, value: unknown, text: string) =>
@@ -381,6 +392,29 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       if (!report.ok) process.exitCode = 1;
     });
 
+  /**
+   * Keep the board in step with the build. A board outage must not stop the build (spec section 14):
+   * the work is already safe in git, so say so and let the next command retry.
+   */
+  async function tryBoardSync(): Promise<void> {
+    try {
+      const engine = eng();
+      const state = engine.state;
+      if (Object.keys(state.stories).length === 0 || state.step === "board-sync") return;
+      const s = svc();
+      const token = await s.store.get("github");
+      if (!token) return;
+      const base = baseDir(state);
+      const read = (p: string) => (existsSync(join(ctx.root, p)) ? readFileSync(join(ctx.root, p), "utf8") : "");
+      const spec = parseSpec(read(`${base}/product-spec.json`)).spec;
+      const plan = spec ? parsePlan(read(`${base}/plan.json`), spec).plan : undefined;
+      if (!spec || !plan) return;
+      await syncBoard({ root: ctx.root, engine, provider: s.providerFor(token), spec, plan });
+    } catch (e) {
+      ctx.out(`Board update failed, will retry on the next command: ${(e as Error).message}`);
+    }
+  }
+
   const boardCmd = program.command("board").description("The epics, features and stories on the board");
 
   boardCmd
@@ -458,15 +492,30 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
       ctx.out(`CI mode: ${mode}. Required check: ${requiredCheckContext(mode)}`);
     });
 
+  /** Record the CI mode and move branch protection to the matching required check. */
+  async function switchCiMode(mode: "actions" | "mvpb-checks"): Promise<void> {
+    const engine = eng();
+    const s = svc();
+    const token = await s.store.get("github");
+    const repos = (engine.state.setup["repos"] ?? {}) as Record<string, { owner: string; name: string; dir: string }>;
+    const code = Object.entries(repos).filter(([role]) => role !== "spec");
+    if (code.length > 0 && !token) throw new Error("Not signed in, so branch protection cannot be updated. Run: mvpb login github");
+    const results: string[] = [];
+    for (const [, r] of code) {
+      const res = await s.providerFor(token!).updateRequiredChecks({ owner: r.owner, name: r.name }, [requiredCheckContext(mode)]);
+      results.push(res.protected ? `${r.name}: main now requires "${requiredCheckContext(mode)}" (${res.method})` : `${r.name}: WARNING could not update protection (${res.reason}). Merges are not gated by a check there.`);
+    }
+    engine.updateSetup({ ciMode: mode });
+    ctx.out([`CI mode: ${mode}.`, ...results].join("\n"));
+  }
+
   ci.command("fallback")
     .description("Use the CLI-posted mvpb/checks status (for example when Actions minutes run out)")
-    .action(() => {
-      eng().updateSetup({ ciMode: "mvpb-checks" });
-      ctx.out(
-        "CI mode set to mvpb-checks: merges will wait for the mvpb/checks status that `mvpb checks --post` posts.\n" +
-          "Note: branch protection on GitHub still requires the old check until it is updated (not automated yet).",
-      );
-    });
+    .action(() => switchCiMode("mvpb-checks"));
+
+  ci.command("actions")
+    .description("Go back to the hosted CI (GitHub Actions) as the required check")
+    .action(() => switchCiMode("actions"));
 
   const review = program.command("review").description("Decide what happens after the plan review failed three times");
 
@@ -601,13 +650,30 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
         return;
       }
       const n = engine.next();
+      let extra: { branch?: string; repos?: string[] } = {};
+      if (n.kind === "step" && n.step === "build" && n.storyId && !n.awaitingMerge) {
+        // start the story: fresh main, baseline SHA recorded, story branch created
+        const story = engine.state.stories[n.storyId]!;
+        const s = svc();
+        const token = await s.store.get("github");
+        if (!token) throw new Error("Not signed in. Run: mvpb login github");
+        const prepared = await prepareStory(
+          { root: ctx.root, engine, provider: s.providerFor(token), store: s.store, git: s.git ?? runGit },
+          story,
+        );
+        engine.updateStories({ [story.id]: { branch: prepared.branch, repoState: prepared.repoState } });
+        const repos = (engine.state.setup["repos"] ?? {}) as Record<string, { dir: string }>;
+        extra = { branch: prepared.branch, repos: story.repos.map((r) => repos[r]?.dir ?? r) };
+        await tryBoardSync();
+      }
       const text =
         n.kind === "step"
-          ? `Next: ${n.step}${n.storyId ? ` (${n.storyId})` : ""}${n.wave !== undefined ? ` wave ${n.wave}` : ""}\nRole: ${n.role}\n${n.description}\nOutputs: ${n.outputs.join(", ") || "none"}`
+          ? `Next: ${n.step}${n.storyId ? ` (${n.storyId})` : ""}${n.wave !== undefined ? ` wave ${n.wave}` : ""}\nRole: ${n.role}\n${n.description}\nOutputs: ${n.outputs.join(", ") || "none"}` +
+            (extra.branch ? `\nBranch: ${extra.branch} in ${extra.repos!.join(", ")}. Commit after each task; keep PROGRESS.md current; finish with mvpb done ${n.storyId}.` : "")
           : n.kind === "paused"
             ? `Paused: ${n.reason}`
             : "Build complete.";
-      print(ctx, !!o.json, n, text);
+      print(ctx, !!o.json, { ...n, ...extra }, text);
     });
 
   program
@@ -623,10 +689,11 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
         !!o.json,
         r,
         r.ok
-          ? `OK. Next: ${r.next}`
+          ? `OK. Next: ${r.next}${r.note ? `\n${r.note}` : ""}`
           : `Not done: ${r.reason}${r.missing ? `\nMissing: ${r.missing.join(", ")}` : ""}`,
       );
       if (!r.ok) process.exitCode = 1;
+      if (/^S-\d+$/.test(target)) await tryBoardSync();
     });
 
   program
@@ -667,17 +734,19 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
     .command("unblock <story>")
     .description("Retry a blocked story with guidance (attempt counter resets)")
     .requiredOption("--note <guidance>", "guidance for the retry")
-    .action((id: string, o: { note: string }) => {
+    .action(async (id: string, o: { note: string }) => {
       eng().unblock(id, o.note);
       ctx.out(`${id} unblocked.`);
+      await tryBoardSync();
     });
 
   program
     .command("descope <story>")
     .description("Remove a story from scope")
-    .action((id: string) => {
+    .action(async (id: string) => {
       eng().descope(id);
       ctx.out(`${id} descoped by user.`);
+      await tryBoardSync();
     });
 
   return program;

@@ -45,6 +45,8 @@ export async function pushBranch(opts: {
   git?: GitRunner;
   /** Only the CLI's own scaffold step may push the default branch. */
   allowDefaultBranch?: boolean;
+  /** After a rebase of the story branch (never the default branch). */
+  forceWithLease?: boolean;
 }): Promise<{ ok: boolean; output: string }> {
   const git = opts.git ?? runGit;
   const cwd = resolve(opts.repoDir);
@@ -66,7 +68,7 @@ export async function pushBranch(opts: {
 
   const { env, token } = await authEnvForRemote(url, opts.store);
 
-  const res = await git(["push", "-u", "origin", branch], { cwd, env });
+  const res = await git(["push", ...(opts.forceWithLease ? ["--force-with-lease"] : []), "-u", "origin", branch], { cwd, env });
   const output = redact(`${res.stdout}${res.stderr}`.trim(), token ? [token] : []);
   return { ok: res.code === 0, output };
 }

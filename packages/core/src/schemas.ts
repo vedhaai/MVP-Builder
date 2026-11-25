@@ -25,6 +25,7 @@ export const StoryStatus = z.enum([
   "todo",
   "in_progress",
   "merged",
+  "in_review",
   "blocked",
   "descoped",
   "removed",
@@ -51,6 +52,25 @@ export const Story = z.object({
   note: z.string().optional(),
   splitFrom: z.string().optional(),
   replacedBy: z.array(z.string()).default([]),
+  /** Per repo role: main at story start, and the PR once opened. */
+  repoState: z
+    .record(
+      z.string(),
+      z.object({
+        baselineSha: z.string(),
+        prNumber: z.number().int().optional(),
+        prUrl: z.string().optional(),
+        headSha: z.string().optional(),
+      }),
+    )
+    .default({}),
+  /** Test-integrity flags raised for this story and the reviewer's decision on each. */
+  integrity: z
+    .object({
+      flags: z.array(z.object({ id: z.string(), kind: z.string(), path: z.string(), detail: z.string() })),
+      decisions: z.array(z.object({ flag: z.string(), accepted: z.boolean(), reason: z.string() })),
+    })
+    .optional(),
 });
 export type Story = z.infer<typeof Story>;
 

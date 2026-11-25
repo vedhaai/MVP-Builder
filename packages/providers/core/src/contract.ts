@@ -127,6 +127,25 @@ export function runProviderContract(label: string, make: () => Promise<ContractW
       expect((await w.provider.getPullRequest(repo, pr.number))?.state).toBe("merged");
     });
 
+    test("the required check can be switched, and a merge follows the new rule", async () => {
+      const w = await make();
+      const repo = { owner: w.user, name: "switch" };
+      await w.provider.createRepo(repo.owner, repo.name, { private: false });
+      w.markPushed(repo.owner, repo.name);
+      const prot = await w.provider.protectMain(repo, { requiredChecks: ["checks"] });
+      if (!prot.protected) {
+        expect((await w.provider.updateRequiredChecks(repo, ["mvpb/checks"])).protected).toBe(false);
+        return;
+      }
+      const sha = w.pushBranch(repo.owner, repo.name, "feature");
+      const pr = await w.provider.createPullRequest(repo, { head: "feature", base: "main", title: "t", body: "" });
+      await w.provider.postStatus(repo, sha, "success", "mvpb/checks");
+      await expect(w.provider.mergePullRequest(repo, pr.number)).rejects.toMatchObject({ code: "conflict" }); // still wants "checks"
+      expect((await w.provider.updateRequiredChecks(repo, ["mvpb/checks"])).protected).toBe(true);
+      await w.provider.mergePullRequest(repo, pr.number);
+      expect((await w.provider.getPullRequest(repo, pr.number))?.state).toBe("merged");
+    });
+
     test("work items: create epic, feature and story with parents, list them, update, close, never delete", async () => {
       const w = await make();
       const repo = { owner: w.user, name: "board" };

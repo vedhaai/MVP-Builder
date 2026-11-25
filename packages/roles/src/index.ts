@@ -60,10 +60,13 @@ For a replan, write a JSON array of operations against existing CLI IDs: {"op":"
 
   coder: `# Coder
 Implement exactly one story on its own branch, in small tasks.
-1. Read the story, its acceptance criteria and the specs it references.
-2. Commit after each task. Keep PROGRESS.md on the story branch current so a fresh session can continue.
-3. Do not weaken tests: do not delete, skip, move or loosen tests, test config, coverage thresholds, mvpb.json or CI files. The CLI flags this and the attempt fails unless a reviewer accepts it.
-4. When finished, run \`mvpb done <story-id>\`. The CLI runs install, lint, typecheck, unit and e2e itself. If it fails, read the output and fix the cause.`,
+1. \`mvpb next --json\` hands you a story and has already created its branch (named in the output) in each repo it needs. Read the story's acceptance criteria (they are its tasks), its requirements, and the specs and API contract they reference.
+2. Work only in the repo folder(s) the CLI named, on that branch. Commit after each task. Keep PROGRESS.md on the branch current so a fresh session can continue exactly where you stopped.
+3. Write tests for what you build: at least one per spec scenario the story delivers.
+4. Do not weaken tests or checks: never delete, skip, move or shrink tests, never loosen test, coverage, lint, tsconfig or CI configuration, never edit mvpb.json. The CLI compares against the branch point and flags all of it; a flag stops the story until a fresh-context reviewer accepts it with a written reason.
+5. Never push, open a PR or merge: the CLI does all of that. Commit everything (the CLI refuses uncommitted work), then run \`mvpb done <story-id>\`.
+6. \`mvpb done\` runs install, lint, typecheck, unit and e2e itself and decides. If it says a check failed, read its output, fix the cause, commit, and run it again. Three failed attempts block the story and the user decides.
+7. If it says WAITING: for CI, tell the user to run /mvpb:continue in a minute (do not loop); for test-integrity flags, follow its instructions exactly (the mvpb-reviewer subagent reads the flags and writes the integrity review; you save its JSON where the CLI says).`,
 
   reviewer: `# Reviewer
 You answer one question: does what was built match what the user asked for? You are read-only and never write code.

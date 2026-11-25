@@ -1,0 +1,20 @@
+{
+  "name": "mvp-builder",
+  "version": "0.0.0",
+  "description": "MVP Builder CLI",
+  "type": "module",
+  "bin": {
+    "mvpb": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "commander": "^15.1.0"
+  }
+}

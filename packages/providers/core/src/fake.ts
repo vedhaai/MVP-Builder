@@ -233,11 +233,18 @@ export class FakeProvider implements Provider {
       : { ok: false, reason: `Not a member of ${owner}` };
   }
 
-  async createBoard(owner: string, title: string): Promise<BoardRef> {
+  private boardOf = new Map<string, BoardRef>();
+
+  async findBoard(repo: RepoRef): Promise<BoardRef | undefined> {
+    return this.boardOf.get(`${repo.owner}/${repo.name}`);
+  }
+
+  async createBoard(owner: string, title: string, opts: { linkRepo?: RepoRef } = {}): Promise<BoardRef> {
     const p = await this.canCreateBoard(owner);
     if (!p.ok) throw new ProviderError("forbidden", p.reason ?? "forbidden");
     const b = { id: `board-${this.boards.length + 1}`, url: `https://fake.test/${owner}/projects/${this.boards.length + 1}`, title };
     this.boards.push(b);
+    if (opts.linkRepo) this.boardOf.set(`${opts.linkRepo.owner}/${opts.linkRepo.name}`, b);
     return b;
   }
 

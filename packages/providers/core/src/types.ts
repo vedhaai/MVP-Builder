@@ -61,6 +61,8 @@ export interface RepoHost {
 export interface Board {
   canCreateBoard(owner: string): Promise<Permission>;
   createBoard(owner: string, title: string, opts?: { linkRepo?: RepoRef }): Promise<BoardRef>;
+  /** The board linked to a repo, so a lost workspace record can be rebuilt. */
+  findBoard(repo: RepoRef): Promise<BoardRef | undefined>;
 }
 
 export interface CiStatus {

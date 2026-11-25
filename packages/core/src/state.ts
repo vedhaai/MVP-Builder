@@ -1,5 +1,7 @@
 import {
   closeSync,
+  readdirSync,
+  rmSync,
   existsSync,
   fsyncSync,
   mkdirSync,
@@ -40,4 +42,13 @@ export function stateExists(root: string): boolean {
 
 export function loadState(root: string): State {
   return State.parse(JSON.parse(readFileSync(statePath(root), "utf8")));
+}
+
+/** A crash between writing the temp file and renaming it leaves a stray file; it is safe to remove. */
+export function removeStrayTemp(root: string): string[] {
+  const dir = dirname(statePath(root));
+  if (!existsSync(dir)) return [];
+  const stray = readdirSync(dir).filter((f) => /^state\.json\.\d+\.tmp$/.test(f));
+  for (const f of stray) rmSync(join(dir, f), { force: true });
+  return stray;
 }

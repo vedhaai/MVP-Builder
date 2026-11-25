@@ -27,7 +27,13 @@ interface HttpError {
 
 function mapError(e: unknown): unknown {
   const err = e as HttpError;
-  if (typeof err?.status !== "number") return e;
+  if (typeof err?.status !== "number") {
+    // no HTTP status at all: the network is down, DNS failed, or the connection dropped
+    const msg = e instanceof Error ? `${e.message} ${(e as { cause?: { code?: string } }).cause?.code ?? ""}` : "";
+    return e instanceof TypeError || /fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|socket|network/i.test(msg)
+      ? new ProviderError("unavailable", msg.trim() || "network error")
+      : e;
+  }
   const h = err.response?.headers ?? {};
   const msg = err.response?.data?.message ?? err.message ?? `HTTP ${err.status}`;
   const retryAfter = h["retry-after"];
@@ -324,6 +330,17 @@ export class GitHubProvider implements Provider {
     if (await this.isSelf(owner)) return { ok: true };
     const m = await this.orgMembership(owner);
     return m?.state === "active" ? { ok: true } : { ok: false, reason: `You are not an active member of ${owner}` };
+  }
+
+  async findBoard(repo: RepoRef): Promise<BoardRef | undefined> {
+    const res = await this.call(() =>
+      this.octokit.graphql<{ repository: { projectsV2: { nodes: { id: string; url: string; title: string }[] } } }>(
+        `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { projectsV2(first: 10) { nodes { id url title } } } }`,
+        { owner: repo.owner, name: repo.name },
+      ),
+    );
+    const p = res.repository.projectsV2.nodes[0];
+    return p ? { id: p.id, url: p.url, title: p.title } : undefined;
   }
 
   async createBoard(owner: string, title: string, opts: { linkRepo?: RepoRef } = {}): Promise<BoardRef> {

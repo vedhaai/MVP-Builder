@@ -74,6 +74,15 @@ export function runProviderContract(label: string, make: () => Promise<ContractW
       }
     });
 
+    test("a board linked to a repo can be found again", async () => {
+      const w = await make();
+      const repo = { owner: w.user, name: "linked" };
+      await w.provider.createRepo(repo.owner, repo.name);
+      expect(await w.provider.findBoard(repo)).toBeUndefined();
+      const b = await w.provider.createBoard(w.user, "Linked board", { linkRepo: repo });
+      expect(await w.provider.findBoard(repo)).toMatchObject({ id: b.id, url: b.url });
+    });
+
     test("protects main and says so honestly", async () => {
       const w = await make();
       await w.provider.createRepo(w.user, "prot", { private: false });

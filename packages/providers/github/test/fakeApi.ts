@@ -304,6 +304,12 @@ export class FakeGithubApi {
     if (method === "POST" && path === "/graphql") {
       const query = String(body["query"]);
       const vars = (body["variables"] ?? {}) as Record<string, string>;
+      if (query.includes("projectsV2(first")) {
+        const key = `${vars["owner"]}/${vars["name"]}`;
+        const rid = this.repos.get(key)?.nodeId;
+        const nodes = this.projects.map((p, i) => ({ p, i })).filter(({ p }) => p.repositoryId && p.repositoryId === rid).map(({ p, i }) => ({ id: `PVT_${i + 1}`, url: `https://github.com/users/x/projects/${i + 1}`, title: p.title }));
+        return json(200, { data: { repository: { projectsV2: { nodes } } } });
+      }
       if (query.includes("projectItems")) {
         const nodes = this.projectItems.filter((p) => p.issue === vars["id"]).map((p) => ({ id: p.id, project: { id: p.project } }));
         return json(200, { data: { node: { projectItems: { nodes } } } });

@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, renameSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { Command } from "commander";
@@ -8,6 +7,7 @@ import {
   applyReplan,
   baseDir,
   loadState,
+  statePath,
   requiresScopeApproval,
   ReplanOp,
   nextSetup,
@@ -20,7 +20,7 @@ import {
   renderPlanSummary,
   stateExists,
 } from "@mvpb/core";
-import { redact, runGit, type WorkItem } from "@mvpb/providers-core";
+import { ProviderError, redact, runGit, type WorkItem } from "@mvpb/providers-core";
 import { parseGitHubRemote } from "@mvpb/provider-github";
 import { parseMvpbConfig, runChecks, summarize } from "@mvpb/verify";
 import { requiredCheckContext } from "./scaffold.js";
@@ -29,6 +29,10 @@ import { syncBoard } from "./board.js";
 import { measureStory, prepareStory } from "./story.js";
 import { applySetup, answersFrom, gatherFacts, SETUP_KEYS } from "./setup.js";
 import { initWorkspace } from "./init.js";
+import { listFilesUnder } from "./files.js";
+import { makeHasher } from "./hash.js";
+import { findManualChanges, resolveManualChanges, workspaceIssues, type Resolution } from "./workspace.js";
+import { rebuildWorkspace } from "./rebuild.js";
 import { pushBranch } from "./push.js";
 import { defaultServices, type Services } from "./services.js";
 
@@ -44,16 +48,6 @@ export interface CliContext {
   ask?: (prompt: string) => Promise<string | undefined>;
   /** Keychain, network and git. Defaults are real; tests inject fakes. */
   services?: Services;
-}
-
-/** Relative paths of every file under a directory (recursive); [] if it does not exist. */
-function listFilesUnder(dir: string, prefix = ""): string[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir).flatMap((name) => {
-    const abs = join(dir, name);
-    const rel = prefix ? `${prefix}/${name}` : name;
-    return statSync(abs).isDirectory() ? listFilesUnder(abs, rel) : [rel];
-  });
 }
 
 async function askOnTerminal(prompt: string): Promise<string | undefined> {
@@ -78,17 +72,7 @@ function engineFor(ctx: CliContext, getServices?: () => Services): Engine {
     readFile: readIfExists,
     listFiles: (dir) => listFilesUnder(join(ctx.root, dir)),
     moveFile: (from, to) => renameSync(join(ctx.root, from), join(ctx.root, to)),
-    // hash by path relative to the base folder, so moving drafts into openspec/ keeps approvals valid
-    hashFiles: (paths, base) => {
-      const h = createHash("sha256");
-      for (const p of [...paths].sort()) {
-        h.update(p.startsWith(`${base}/`) ? p.slice(base.length + 1) : p)
-          .update("|")
-          // git may rewrite line endings on checkout (CRLF on Windows); that is not a content change
-          .update(readFileSync(join(ctx.root, p), "utf8").replace(/\r\n/g, "\n"));
-      }
-      return h.digest("hex");
-    },
+    hashFiles: makeHasher(ctx.root),
     // Does the recorded board item still exist? A lookup that cannot be made (offline, signed out)
     // answers "unknown": verify must not claim an item is missing because the network is down.
     itemState: async (externalId) => {
@@ -107,6 +91,7 @@ function engineFor(ctx: CliContext, getServices?: () => Services): Engine {
         return "unknown";
       }
     },
+    workspaceIssues: (state) => workspaceIssues(ctx.root, getServices?.().git ?? runGit, state),
     // Finishing a story is measured here, by the CLI and the provider, never by the agent's word.
     measure: async (story) => {
       const s = getServices?.();
@@ -396,6 +381,30 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
    * Keep the board in step with the build. A board outage must not stop the build (spec section 14):
    * the work is already safe in git, so say so and let the next command retry.
    */
+  /**
+   * A provider outage, rate limit or rejected sign-in must not look like a failed story (spec
+   * section 14): retries are already used up, so say why, pause, and lose nothing.
+   */
+  async function guarded(fn: () => Promise<void>): Promise<void> {
+    try {
+      await fn();
+    } catch (e) {
+      if (e instanceof ProviderError && ["rate_limited", "unavailable", "auth"].includes(e.code)) {
+        const what = e.code === "auth" ? "rejected the sign-in" : e.code === "rate_limited" ? "is rate limiting requests" : "is unavailable";
+        const reason = `GitHub ${what}: ${e.message}. Nothing was lost and no attempt was spent. ${e.code === "auth" ? "Run mvpb login github, then" : "When it is back,"} run /mvpb:continue.`;
+        try {
+          eng().pauseFor(reason);
+        } catch {
+          // no build here yet; the message below is enough
+        }
+        ctx.out(reason);
+        process.exitCode = 1;
+        return;
+      }
+      throw e;
+    }
+  }
+
   async function tryBoardSync(): Promise<void> {
     try {
       const engine = eng();
@@ -649,6 +658,7 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
         process.exitCode = 1;
         return;
       }
+      engine.clearPause("GitHub"); // an earlier outage is over: this command got through
       const n = engine.next();
       let extra: { branch?: string; repos?: string[] } = {};
       if (n.kind === "step" && n.step === "build" && n.storyId && !n.awaitingMerge) {
@@ -715,10 +725,26 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
 
   program
     .command("verify")
-    .description("Reconcile state against reality")
+    .description("Reconcile state against reality (--rebuild recovers a lost .mvpb/ from the board and git)")
     .option("--json", "machine-readable output")
-    .action(async (o: { json?: boolean }) => {
-      const v = await eng().verify();
+    .option("--rebuild", "rebuild .mvpb/ from the repos, the board, branches and PRs")
+    .action(async (o: { json?: boolean; rebuild?: boolean }) => {
+      if (o.rebuild) {
+        const s = svc();
+        const token = await s.store.get("github");
+        if (!token) throw new Error("Not signed in. Run: mvpb login github");
+        if (stateExists(ctx.root)) {
+          const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+          copyFileSync(statePath(ctx.root), `${statePath(ctx.root)}.before-rebuild-${stamp}`);
+        }
+        const r = await rebuildWorkspace({ root: ctx.root, provider: s.providerFor(token), git: s.git ?? runGit });
+        ctx.out(
+          `Rebuilt .mvpb/ from the repos, the board and git: ${Object.keys(r.state.stories).length} stories, step ${r.state.step}.\n- ${r.notes.join("\n- ")}`,
+        );
+        return;
+      }
+      const engine = eng();
+      const v = await engine.verify();
       print(
         ctx,
         !!o.json,
@@ -728,6 +754,35 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
           : `Issues:\n- ${v.issues.join("\n- ")}`,
       );
       if (!v.ok) process.exitCode = 1;
+    });
+
+  program
+    .command("resolve <action>")
+    .description("Decide what to do with changes made by hand: keep (stash them), include (commit them in the story), discard")
+    .action(async (action: string) => {
+      if (!["keep", "include", "discard"].includes(action)) throw new Error("Choose keep, include or discard.");
+      const engine = eng();
+      const git = svc().git ?? runGit;
+      if (action === "discard") {
+        const changes = await findManualChanges(ctx.root, git, engine.state);
+        if (changes.length === 0) {
+          ctx.out("There are no manual changes to resolve.");
+          return;
+        }
+        ctx.out(changes.map((c) => `${c.dir}: ${c.files.join(", ")}`).join("\n"));
+        const answer = await (ctx.ask ?? askOnTerminal)('Type "discard" to throw these changes away for good: ');
+        if (answer === undefined) {
+          ctx.out("Discarding needs an interactive terminal. Run `mvpb resolve discard` yourself in a terminal.");
+          process.exitCode = 1;
+          return;
+        }
+        if (answer.trim().toLowerCase() !== "discard") {
+          ctx.out("Nothing was discarded.");
+          process.exitCode = 1;
+          return;
+        }
+      }
+      for (const line of await resolveManualChanges(ctx.root, git, engine.state, action as Resolution)) ctx.out(line);
     });
 
   program
@@ -748,6 +803,15 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
       ctx.out(`${id} descoped by user.`);
       await tryBoardSync();
     });
+
+  // every command gets the same outage handling: pause with the reason, spend no attempt
+  const parse = program.parseAsync.bind(program);
+  program.parseAsync = async (...args: Parameters<typeof parse>) => {
+    await guarded(async () => {
+      await parse(...args);
+    });
+    return program;
+  };
 
   return program;
 }

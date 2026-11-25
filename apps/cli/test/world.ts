@@ -127,7 +127,10 @@ export function createWorld(): World {
     }
     if (args[0] === "fetch") return { code: 0, stdout: "", stderr: "" };
     // the server merged the PR; locally that is a fast-forward to the pushed branch
-    if (args[0] === "merge") return runGit(["merge", "--ff-only", pushedBranch.get(opts.cwd) ?? "mvpb/design"], opts);
+    // a real merge commit, as the server would make when main has moved since the branch was cut
+    if (args[0] === "merge") {
+      return runGit(["-c", "user.email=t@t", "-c", "user.name=t", "merge", "--no-edit", pushedBranch.get(opts.cwd) ?? "mvpb/design"], opts);
+    }
     if (args[0] === "rebase" && args[1] === "--abort") return { code: 0, stdout: "", stderr: "" };
     if (args[0] === "rebase") return w.ci.rebaseConflict ? { code: 1, stdout: "", stderr: "CONFLICT" } : { code: 0, stdout: "", stderr: "" };
     return runGit(args, opts);

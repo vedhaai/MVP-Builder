@@ -20,8 +20,11 @@ export function initWorkspace(dir: string): InitResult {
 
   const existing = stateExists(root);
   if (!existing && readdirSync(root).length > 0) {
+    const hasRepo = readdirSync(root, { withFileTypes: true }).some((e) => e.isDirectory() && existsSync(join(root, e.name, ".git")));
     throw new Error(
-      `${root} is not empty. Open an empty folder: every repo is cloned into its own subfolder of the workspace.`,
+      hasRepo
+        ? `${root} has repos but no .mvpb/ record. If this is an MVP Builder workspace, recover it with: mvpb verify --rebuild`
+        : `${root} is not empty. Open an empty folder: every repo is cloned into its own subfolder of the workspace.`,
     );
   }
   if (!existing) {

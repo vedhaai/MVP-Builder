@@ -1,6 +1,6 @@
 import { progressPercent } from "./progress.js";
 import { STEPS, type State, type Story, type StepName } from "./schemas.js";
-import { loadState, saveState } from "./state.js";
+import { loadState, removeStrayTemp, saveState } from "./state.js";
 import { ActionLog } from "./actions.js";
 import { STEP_DEFS, approvalFiles, baseDir, type Role } from "./steps.js";
 import { MAX_REVIEW_ROUNDS } from "./review.js";
@@ -39,6 +39,8 @@ export interface Ports {
   /** Provider and git lookups used by verify. */
   itemState?(externalId: string): Promise<string | undefined>;
   branchHead?(repo: string, branch: string): Promise<string | undefined>;
+  /** Unexpected changes in the workspace (hand edits, wrong branch). Reported by verify. */
+  workspaceIssues?(state: State): Promise<string[]>;
 }
 
 export type NextResult =
@@ -331,6 +333,26 @@ export class Engine {
     this.save(state);
   }
 
+  /**
+   * The provider or network is down and retries are used up: say why and stop, losing nothing.
+   * No attempt is spent; the next command that works clears it.
+   */
+  pauseFor(reason: string): void {
+    const state = structuredClone(this.state);
+    state.pauseReason = reason;
+    this.save(state);
+  }
+
+  /** Clear a pause whose reason starts with the given prefix (a provider outage that is over). */
+  clearPause(prefix: string): void {
+    const state = this.state;
+    if (state.pauseReason?.startsWith(prefix)) {
+      const next = structuredClone(state);
+      delete next.pauseReason;
+      this.save(next);
+    }
+  }
+
   /** Merge changes into stories (external item IDs and links, or replan results). */
   updateStories(patch: Record<string, Partial<Story>>): void {
     const state = structuredClone(this.state);
@@ -487,6 +509,8 @@ export class Engine {
     const issues: string[] = [];
     const repaired: string[] = [];
     if (this.log.repair()) repaired.push("removed torn line from actions.jsonl");
+    const stray = removeStrayTemp(this.root);
+    if (stray.length) repaired.push(`removed ${stray.length} unfinished state write(s) left by a crash`);
 
     const state = this.state;
     if (this.ports.hashFiles) {
@@ -512,6 +536,7 @@ export class Engine {
         }
       }
     }
+    if (this.ports.workspaceIssues) issues.push(...(await this.ports.workspaceIssues(state)));
     return { ok: issues.length === 0, issues, repaired };
   }
 }

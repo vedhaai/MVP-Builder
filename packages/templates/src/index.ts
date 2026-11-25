@@ -27,7 +27,11 @@ export type RenderedRepos = Partial<Record<RepoRole, RenderedFile[]>>;
 export const STACK_IDS = ["nextjs-node-postgres"] as const;
 
 const here = dirname(fileURLToPath(import.meta.url));
-const filesDir = (stack: string) => join(here, "..", stack, "files");
+// In the repo the stacks sit next to src/dist; in the published bundle they sit in ./templates.
+const filesDir = (stack: string) => {
+  const bundled = join(here, "templates", stack, "files");
+  return existsSync(bundled) ? bundled : join(here, "..", stack, "files");
+};
 
 /** npm drops .gitignore from packages, so it ships as gitignore.template. */
 const RENAMES: Record<string, string> = { "gitignore.template": ".gitignore", "dockerignore.template": ".dockerignore" };

@@ -1,5 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { AppShell } from "../components/AppShell";
+import { Badge } from "../components/Badge";
+import { Button } from "../components/Button";
+import { Card } from "../components/Card";
+import { EmptyState } from "../components/EmptyState";
 import { api } from "../lib/api";
 
 interface Me {
@@ -26,20 +31,36 @@ export function Dashboard() {
 
   if (!me) {
     return (
-      <main>
-        <p className="muted">Loading…</p>
-      </main>
+      <AppShell>
+        <div className="stack" aria-busy="true">
+          <span className="visually-hidden" role="status">
+            Loading…
+          </span>
+          <span className="skeleton skeleton-title" />
+          <span className="skeleton skeleton-block" />
+        </div>
+      </AppShell>
     );
   }
   return (
-    <main>
-      <h1>Dashboard</h1>
-      <p>
-        Signed in as <strong>{me.email}</strong>
-      </p>
-      <button type="button" onClick={signOut}>
-        Sign out
-      </button>
-    </main>
+    <AppShell
+      nav={
+        <Button variant="secondary" small type="button" onClick={signOut}>
+          Sign out
+        </Button>
+      }
+    >
+      <div className="page-header">
+        <div className="stack stack-sm">
+          <h1>Dashboard</h1>
+          <p className="muted">
+            Signed in as <strong>{me.email}</strong> <Badge>{me.role}</Badge>
+          </p>
+        </div>
+      </div>
+      <Card title="Get started">
+        <EmptyState title="Nothing here yet">Your product's features will appear on this page as they are built.</EmptyState>
+      </Card>
+    </AppShell>
   );
 }

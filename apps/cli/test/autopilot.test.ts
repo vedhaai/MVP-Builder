@@ -247,6 +247,34 @@ describe("autopilot: how it handles API errors", () => {
     expect(state(w).step).toBe("intake"); // nothing half-done
   });
 
+  test("a usage limit with a known reset time is waited out on the clock, then the same step resumes", async () => {
+    const agent = new ScriptedAgent();
+    let clock = 1_000_000;
+    agent.scripted.push({ kind: "usage_limit", resetAt: clock + 2 * 60 * 60_000, message: "usage limit reached, resets in 2h" });
+    const sleeps: number[] = [];
+    const log: string[] = [];
+    const r = await runAutopilot(
+      options(agent, { now: () => clock, usageLimitBufferMs: 60_000, sleep: async (ms) => { sleeps.push(ms); clock += ms; } }, sleeps, log),
+    );
+    expect(r.status).not.toBe("stopped"); // it went on after the reset
+    expect(clock).toBeGreaterThanOrEqual(1_000_000 + 2 * 60 * 60_000 + 60_000); // woke up after reset plus buffer
+    expect(Math.max(...sleeps.slice(0, 9))).toBeLessThanOrEqual(15 * 60_000); // slept in short slices
+    expect(log.join(" | ")).toContain("Usage limit reached");
+    expect(log.join(" | ")).toContain("has reset");
+    expect(agent.calls).toBeGreaterThan(1);
+  });
+
+  test("a usage limit that resets too far away stops and says when", async () => {
+    const agent = new ScriptedAgent();
+    const clock = 1_000_000;
+    agent.scripted.push({ kind: "usage_limit", resetAt: clock + 3 * 24 * 60 * 60_000, message: "weekly limit" });
+    const sleeps: number[] = [];
+    const r = await runAutopilot(options(agent, { now: () => clock, maxUsageLimitWaitMs: 12 * 60 * 60_000 }, sleeps));
+    expect(r.status === "stopped" && r.reason).toContain("resets at");
+    expect(r.status === "stopped" && r.reason).toContain("more than 12 hours");
+    expect(sleeps).toEqual([]);
+  });
+
   test("a rate limit that asks for a very long wait stops instead of sleeping for hours", async () => {
     const agent = new ScriptedAgent();
     agent.scripted.push({ kind: "rate_limit", retryAfterMs: 3 * 60 * 60_000 });

@@ -153,7 +153,7 @@ export async function runFinalTesting(d: FinalTestDeps): Promise<{ report: Final
     }
     const result: RepoResult = { role, dir: r.dir, steps: [], tests: [] };
     if (cfg.e2e) {
-      const report = await runChecks(cfg, { cwd: abs, withServices: true, fresh: true, only: ["install", "e2e"], run });
+      const report = await runChecks(cfg, { cwd: abs, withServices: true, fresh: true, only: ["install", "migrate", "e2e"], run });
       result.steps = report.steps.map((s) => ({ name: s.name, ok: s.ok, ...(s.detail ? { detail: s.detail } : {}) }));
       for (const spec2 of cfg.e2e.reports) {
         const p = join(abs, spec2.path);

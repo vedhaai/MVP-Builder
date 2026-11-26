@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { ClaudeHeadless, agentEnv, claudeArgs, classifyClaudeOutput } from "../src/claudeRunner.js";
+import { ClaudeHeadless, agentEnv, claudeArgs, classifyClaudeOutput, parseResetTime } from "../src/claudeRunner.js";
 
 const result = (o: Record<string, unknown>) => JSON.stringify({ type: "result", ...o });
 
@@ -18,6 +18,22 @@ describe("claude headless runner", () => {
     expect(err("You have reached your workspace spend limit")).toMatchObject({ kind: "spend_cap" });
     expect(err("401 invalid x-api-key")).toMatchObject({ kind: "auth" });
     expect(err("something odd")).toMatchObject({ kind: "failed" });
+  });
+
+  test("a usage limit that says when it resets is a usage_limit with that time; one that does not stays a spend cap", () => {
+    const now = Date.UTC(2026, 10, 26, 10, 0, 0);
+    expect(parseResetTime("Claude usage limit reached|1800000000", now)).toBe(1_800_000_000_000);
+    expect(parseResetTime("You will regain access on 2026-12-01 at 00:00 UTC.", now)).toBe(Date.UTC(2026, 11, 1));
+    expect(parseResetTime("Usage limit reached. Resets in 2h 14m", now)).toBe(now + (2 * 60 + 14) * 60_000);
+    expect(parseResetTime("limit will reset, try again in 45 minutes", now)).toBe(now + 45 * 60_000);
+    const at = parseResetTime("Your limit resets at 3pm", now)!;
+    expect(new Date(at).getHours()).toBe(15);
+    expect(at).toBeGreaterThan(now);
+    expect(parseResetTime("regain access on 2020-01-01 at 00:00 UTC", now)).toBeUndefined(); // in the past
+    expect(parseResetTime("something odd", now)).toBeUndefined();
+    const r = classifyClaudeOutput(result({ subtype: "success", is_error: true, result: "You have reached your specified API usage limits. You will regain access on 2999-01-01 at 00:00 UTC." }), "", 1);
+    expect(r.error).toMatchObject({ kind: "usage_limit", resetAt: Date.UTC(2999, 0, 1) });
+    expect(classifyClaudeOutput(result({ subtype: "success", is_error: true, result: "You have reached your workspace spend limit" }), "", 1).error).toMatchObject({ kind: "spend_cap" });
   });
 
   test("running out of turns is a failure with the reason, and the spend still counts", () => {

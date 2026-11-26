@@ -83,7 +83,7 @@ describe("mvpb checks", () => {
   test("runs the repo's declared commands in order and prints measured counts", async () => {
     await run(services(), "checks", "--repo", repo);
     expect(ran).toEqual([
-      "docker compose up -d --wait", "pnpm install --frozen-lockfile", "pnpm lint", "pnpm typecheck",
+      "docker compose up -d --wait", "pnpm install --frozen-lockfile", "pnpm db:migrate", "pnpm lint", "pnpm typecheck",
       "pnpm test:json", "pnpm --filter ./apps/web exec playwright install chromium", "pnpm e2e",
     ]);
     expect(all()).toContain("unit tests: 24/24 passed");

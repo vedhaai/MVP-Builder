@@ -26,6 +26,8 @@ export const MvpbConfig = z.object({
   fresh: z.string().min(1).optional(),
   /** Dependency audit; fails the final test run on high-severity findings. */
   audit: z.string().min(1).optional(),
+  /** Applies database migrations to the test database (after services start, before lint and tests). */
+  migrate: z.string().min(1).optional(),
   env: z.record(z.string(), z.string()).default({}),
   install: z.string().min(1),
   lint: z.string().min(1),

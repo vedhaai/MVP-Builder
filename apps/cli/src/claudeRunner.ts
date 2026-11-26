@@ -55,9 +55,40 @@ export function classifyClaudeOutput(stdout: string, stderr: string, exitCode: n
   return { ok: false, text: message, ...(cost !== undefined ? { costUsd: cost } : {}), error: classifyError(message, subtype) };
 }
 
-export function classifyError(message: string, subtype = ""): AgentError {
+/**
+ * When a usage/token limit says it resets, as epoch ms; undefined when no time can be read.
+ * Understands: "limit reached|1760000000" (epoch seconds), "regain access on 2026-12-01 at 00:00 UTC"
+ * or any ISO timestamp, "resets in 2h 14m" / "try again in 45 minutes", and "resets at 3pm" (local time).
+ */
+export function parseResetTime(message: string, now: number): number | undefined {
+  const future = (t: number) => (Number.isFinite(t) && t > now ? t : undefined);
+  const epoch = /limit reached\s*\|\s*(\d{10,13})\b/i.exec(message);
+  if (epoch) return future(epoch[1]!.length === 10 ? Number(epoch[1]) * 1000 : Number(epoch[1]));
+  const iso = /(\d{4}-\d{2}-\d{2})[ T]+(?:at\s+)?(\d{2}:\d{2})(?::\d{2})?(?:\.\d+)?\s*(utc|gmt|z|[+-]\d{2}:?\d{2})?/i.exec(message);
+  if (iso) {
+    const zone = iso[3] ? (/^[+-]/.test(iso[3]) ? iso[3].replace(/^([+-]\d{2})(\d{2})$/, "$1:$2") : "Z") : "";
+    const t = Date.parse(`${iso[1]}T${iso[2]}:00${zone}`);
+    if (!Number.isNaN(t)) return future(t);
+  }
+  const dur = /(?:reset|resets|retry|try again|available|regain access)[^.\d]{0,30}\bin\s+(?:(\d+)\s*h(?:ours?|rs?)?)?[\s,and]*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?/i.exec(message);
+  if (dur && (dur[1] || dur[2])) return future(now + (Number(dur[1] ?? 0) * 60 + Number(dur[2] ?? 0)) * 60_000);
+  const at = /(?:reset|resets|available)[^.\d]{0,20}\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(message);
+  if (at) {
+    let h = Number(at[1]) % 12;
+    if (at[3]!.toLowerCase() === "pm") h += 12;
+    const d = new Date(now);
+    d.setHours(h, Number(at[2] ?? 0), 0, 0);
+    if (d.getTime() <= now) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+  return undefined;
+}
+
+export function classifyError(message: string, subtype = "", now: number = Date.now()): AgentError {
   const m = message.toLowerCase();
   if (/invalid x-api-key|authentication|unauthorized|\b401\b|api key/.test(m) && !/rate/.test(m)) return { kind: "auth", message };
+  const resetAt = parseResetTime(message, now);
+  if (resetAt !== undefined && /limit|quota|credit|usage|regain access/.test(m) && !/retry-after/.test(m)) return { kind: "usage_limit", resetAt, message };
   if (/spend limit|usage limit|credit balance|billing|quota|budget/.test(m) && !/retry-after/.test(m)) return { kind: "spend_cap", message };
   if (/\b429\b|rate.?limit|too many requests/.test(m)) {
     const after = /retry-after[^0-9]{0,6}(\d+)/.exec(m) ?? /retry (?:in|after) (\d+) ?s/.exec(m);

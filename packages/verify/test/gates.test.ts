@@ -124,6 +124,17 @@ describe("runChecks: fresh environment and selected steps", () => {
     expect(r.tests.unit).toBeUndefined();
   });
 
+  test("migrate runs after install and before lint, and a failing migration stops everything", async () => {
+    const { run, calls } = runner();
+    const withMigrate = { ...cfg, migrate: "migrate" };
+    await runChecks(withMigrate, { cwd: dir, run });
+    expect(calls.slice(0, 3)).toEqual(["install", "migrate", "lint"]);
+    const failing: CommandRunner = async (command) => ({ code: command === "migrate" ? 1 : 0, output: "" });
+    const r = await runChecks(withMigrate, { cwd: dir, run: failing });
+    expect(r.ok).toBe(false);
+    expect(r.steps.map((s) => s.name)).toEqual(["install", "migrate"]);
+  });
+
   test("without a fresh command in mvpb.json, fresh is a no-op rather than an error", async () => {
     const { run, calls } = runner();
     const { fresh: _f, ...rest } = cfg;

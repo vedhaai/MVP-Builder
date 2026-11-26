@@ -75,7 +75,7 @@ export interface RunOptions {
   /** Reset local services first (down with volumes, then up): the final test run starts clean. */
   fresh?: boolean;
   /** Run only these steps (install is always needed before the others). */
-  only?: ("install" | "lint" | "typecheck" | "unit" | "e2e")[];
+  only?: ("install" | "migrate" | "lint" | "typecheck" | "unit" | "e2e")[];
   timeoutMs?: number;
   env?: NodeJS.ProcessEnv;
 }
@@ -150,6 +150,7 @@ export async function runChecks(config: MvpbConfig, opts: RunOptions): Promise<C
     (!opts.fresh || !config.fresh || (await exec("fresh environment", config.fresh)).ok) &&
     (!opts.withServices || !config.services || (await exec("services", config.services)).ok) &&
     (await exec("install", config.install)).ok &&
+    (!want("migrate") || !config.migrate || (await exec("migrate", config.migrate)).ok) &&
     (!want("lint") || (await exec("lint", config.lint)).ok) &&
     (!want("typecheck") || (await exec("typecheck", config.typecheck)).ok) &&
     (!want("unit") || (await testStep("unit", config.unit))) &&

@@ -878,9 +878,10 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
     .option("--requirement <text|@file>", "the product requirement, for the first step")
     .option("--accept-setup-defaults", "accept every default in the setup questions")
     .option("--max-budget-usd <n>", "stop when the agent has spent this much")
+    .option("--max-usage-wait-hours <n>", "when a usage/token limit says when it resets, wait up to this long and resume by itself", "12")
     .option("--max-iterations <n>", "stop after this many steps", "500")
     .option("--max-turns <n>", "turns the agent may use for one step", "60")
-    .action(async (o: { agent: string; requirement?: string; acceptSetupDefaults?: boolean; maxBudgetUsd?: string; maxIterations: string; maxTurns: string }) => {
+    .action(async (o: { agent: string; requirement?: string; acceptSetupDefaults?: boolean; maxBudgetUsd?: string; maxUsageWaitHours: string; maxIterations: string; maxTurns: string }) => {
       if (o.agent !== "claude") throw new Error("Autopilot supports --agent claude only.");
       ClaudeHeadless.requireApiKey();
       const run: MvpbRunner = async (args) => {
@@ -906,6 +907,7 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
         ...(o.maxBudgetUsd ? { maxBudgetUsd: Number(o.maxBudgetUsd) } : {}),
         maxIterations: Number(o.maxIterations),
         maxTurns: Number(o.maxTurns),
+        maxUsageLimitWaitMs: Number(o.maxUsageWaitHours) * 3_600_000,
         log: ctx.out,
       });
       const spent = `Spent about $${r.spentUsd.toFixed(2)} on the agent.`;

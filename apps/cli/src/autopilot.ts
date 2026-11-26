@@ -9,6 +9,8 @@
 export type AgentError =
   /** 429 with a retry-after: wait that long and go on. */
   | { kind: "rate_limit"; retryAfterMs: number }
+  /** The usage/token limit was hit and the message says when it resets (epoch ms): wait for it, then go on. */
+  | { kind: "usage_limit"; resetAt: number; message: string }
   /** 429 without a retry-after: the spend limit. Stop and tell the user. */
   | { kind: "spend_cap"; message: string }
   /** 529 overloaded or 5xx: back off with jitter. */
@@ -52,6 +54,12 @@ export interface AutopilotOptions {
   pollMs?: number;
   /** Longest single rate-limit wait we accept. Longer: stop and say when to resume. */
   maxRateLimitWaitMs?: number;
+  /** Longest wait for a usage/token limit to reset (default 12 hours). Longer: stop and say when it resets. */
+  maxUsageLimitWaitMs?: number;
+  /** Extra time after the announced reset before resuming (default 1 minute). */
+  usageLimitBufferMs?: number;
+  /** The clock; injectable for tests. */
+  now?: () => number;
   /** How many outages in a row before giving up. */
   maxOverloadedRetries?: number;
   sleep?: (ms: number) => Promise<void>;
@@ -108,6 +116,9 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
   const log = o.log ?? (() => {});
   const pollMs = o.pollMs ?? 30_000;
   const maxWait = o.maxRateLimitWaitMs ?? 60 * 60_000;
+  const maxUsageWait = o.maxUsageLimitWaitMs ?? 12 * 60 * 60_000;
+  const usageBuffer = o.usageLimitBufferMs ?? 60_000;
+  const now = o.now ?? Date.now;
   let spent = 0;
   let waits = 0;
   let lastKey = "";
@@ -199,6 +210,18 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
         if (e.retryAfterMs > maxWait) return stopped(`The API asks to wait ${Math.round(e.retryAfterMs / 60000)} minutes (rate limit). Run mvpb run again after that.`);
         log(`Rate limited: waiting ${Math.ceil(e.retryAfterMs / 1000)}s, then resuming.`);
         await sleep(e.retryAfterMs);
+        continue;
+      }
+      if (e.kind === "usage_limit") {
+        const wake = e.resetAt + usageBuffer;
+        const resets = new Date(e.resetAt).toLocaleString();
+        if (wake - now() > maxUsageWait) {
+          return stopped(`The usage limit was reached and resets at ${resets}, which is more than ${Math.round(maxUsageWait / 3_600_000)} hours away: ${e.message} Run mvpb run again after that (or raise --max-usage-wait-hours). Nothing was lost.`);
+        }
+        log(`Usage limit reached. It resets at ${resets}; waiting, then resuming ${n.storyId ?? n.step} automatically. (Keep this terminal open.)`);
+        // wait on the clock, not on a summed timer, so a sleeping laptop wakes up at the right time
+        for (let left = wake - now(); left > 0; left = wake - now()) await sleep(Math.min(left, 15 * 60_000));
+        log("The usage limit has reset. Resuming.");
         continue;
       }
       if (e.kind === "spend_cap") return stopped(`The API spend limit was reached: ${e.message} Raise the limit in the Anthropic console, then run mvpb run again. Nothing was lost.`);

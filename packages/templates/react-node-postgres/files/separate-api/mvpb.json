@@ -5,6 +5,7 @@
   "audit": "pnpm audit --audit-level high --prod",
   "env": { "DATABASE_URL": "postgres://postgres:postgres@localhost:5432/app_test" },
   "install": "pnpm install --frozen-lockfile",
+  "migrate": "pnpm db:migrate",
   "lint": "pnpm lint",
   "typecheck": "pnpm typecheck",
   "unit": {

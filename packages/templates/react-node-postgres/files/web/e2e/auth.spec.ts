@@ -48,3 +48,13 @@ for (const path of ["/", "/login", "/register"]) {
     expect(bad.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
   });
 }
+
+for (const path of ["/", "/login", "/register"]) {
+  test(`dark theme: no serious accessibility violations on ${path}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto(path);
+    const results = await new AxeBuilder({ page }).analyze();
+    const bad = results.violations.filter((v) => v.impact === "serious" || v.impact === "critical");
+    expect(bad.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  });
+}

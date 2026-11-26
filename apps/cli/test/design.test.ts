@@ -85,7 +85,7 @@ const writeDesign = (over: Record<string, string> = {}) => {
   const f: Record<string, string> = {
     "architecture.md": LONG,
     "data-model.md": "Table task (id, title)",
-    "page-map.md": "Board page at /board",
+    "page-map.md": "Board page at /board. Empty state: no tasks yet. Loading and error states: skeleton, then a retry message.", "design-system.md": "# Subject and audience\nA team task tracker for small teams.\n## Color\nInk #14171f, paper #f7f5f0, accent #0f766e, alert #b91c1c.\n## Type\nOne serif family for headings, system sans for body.\n## Layout\nLeft-aligned board.\n## Principles\nCalm and dense.\n## Review against generic defaults\nDropped the stock card grid.",
     "openapi.yaml": 'openapi: "3.1.0"\ninfo:\n  title: x\npaths:\n  /tasks:\n    get:\n      summary: list\n',
     "specs/tasks.md": GOOD_SPEC,
     ...over,

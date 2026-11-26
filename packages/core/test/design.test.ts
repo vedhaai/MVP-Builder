@@ -45,7 +45,7 @@ function files(over: Record<string, string | undefined> = {}): Record<string, st
   const base: Record<string, string | undefined> = {
     "architecture.md": LONG,
     "data-model.md": "Table task (id, title)",
-    "page-map.md": "Board page at /board",
+    "page-map.md": "Board page at /board. Empty state: no tasks yet. Loading and error states: skeleton, then a retry message.", "design-system.md": "# Subject and audience\nA team task tracker for small teams.\n## Color\nInk #14171f, paper #f7f5f0, accent #0f766e, alert #b91c1c.\n## Type\nOne serif family for headings, system sans for body.\n## Layout\nLeft-aligned board.\n## Principles\nCalm and dense.\n## Review against generic defaults\nDropped the stock card grid.",
     "openapi.yaml": 'openapi: "3.1.0"\ninfo:\n  title: x\npaths:\n  /tasks:\n    get:\n      summary: list\n',
     "specs/tasks.md": GOOD_SPEC,
     ...over,
@@ -91,6 +91,12 @@ describe("design check", () => {
     expect(check({ "architecture.md": "short" }).errors.join()).toContain("too short");
     expect(check({ "data-model.md": "nothing here" }).errors.join()).toContain('entity "Task"');
     expect(check({ "page-map.md": "nothing" }).errors.join()).toContain('page "Board"');
+    expect(check({ "design-system.md": undefined }).errors.join()).toContain("design-system.md is missing");
+    const weak = check({ "design-system.md": "# Colors\nblue" }).errors.join();
+    for (const part of ["Subject and audience", "at least 4 named hex", "Type section", "Layout section", "Principles section", "generic defaults"]) expect(weak).toContain(part);
+    const noStates = check({ "page-map.md": "Board page at /board" }).errors.join();
+    expect(noStates).toContain("empty state");
+    expect(noStates).toContain("error states");
     expect(check({ "openapi.yaml": undefined }).errors).toContain("openapi.yaml is missing");
   });
 

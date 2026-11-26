@@ -119,6 +119,20 @@
   margin-top: var(--space-3);
 }
 
+/* Landing */
+.landing {
+  max-width: 40rem;
+  padding: var(--space-7) 0;
+}
+.landing-title {
+  font-size: var(--text-3xl);
+  line-height: 1.1;
+}
+.landing-lede {
+  font-size: var(--text-lg);
+  max-width: 34rem;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;

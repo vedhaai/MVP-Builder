@@ -27,7 +27,7 @@ export interface StepDef {
   validate?: (io: DesignIO, base: string, state: State) => string[];
 }
 
-export const DESIGN_FILES = ["architecture.md", "data-model.md", "openapi.yaml", "page-map.md"] as const;
+export const DESIGN_FILES = ["architecture.md", "data-model.md", "openapi.yaml", "page-map.md", "design-system.md"] as const;
 
 /** Files whose hash is recorded when the user approves; later changes are flagged by verify. */
 export const approvalFiles = (step: StepName, base: string, extra: string[] = []): string[] =>

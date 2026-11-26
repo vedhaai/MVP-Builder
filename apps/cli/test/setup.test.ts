@@ -201,7 +201,7 @@ describe("setup", () => {
     for (const f of ["apps/api/src/app.ts", "apps/web/src/pages/Home.tsx", "mvpb.json", "pnpm-lock.yaml", ".gitignore", ".github/workflows/ci.yml", "openspec/plan.json"]) {
       expect(existsSync(join(repo, f)), f).toBe(true);
     }
-    expect(readFileSync(join(repo, "apps/web/src/pages/Home.tsx"), "utf8")).toContain("<h1>Team Task Tracker</h1>");
+    expect(readFileSync(join(repo, "apps/web/src/pages/Home.tsx"), "utf8")).toContain("Team Task Tracker</h1>");
     const log = execFileSync("git", ["-C", repo, "log", "--format=%s"], { encoding: "utf8" }).trim().split("\n");
     expect(log).toEqual(["chore: scaffold from react-node-postgres template"]);
     const tracked = execFileSync("git", ["-C", repo, "ls-files"], { encoding: "utf8" });

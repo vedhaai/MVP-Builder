@@ -103,7 +103,7 @@ describe("rendering rules", () => {
   test("package names and the app title use the product name", () => {
     const main = renderTemplate(opts("monorepo")).main!;
     expect(JSON.parse(find(main, "apps/api/package.json")!.content).name).toBe("@shop/api");
-    expect(find(main, "apps/web/src/pages/Home.tsx")!.content).toContain("<h1>Team Shop</h1>");
+    expect(find(main, "apps/web/src/pages/Home.tsx")!.content).toContain("Team Shop</h1>");
     expect(find(main, "apps/web/index.html")!.content).toContain("<title>Team Shop</title>");
   });
 

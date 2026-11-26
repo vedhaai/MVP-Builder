@@ -110,6 +110,22 @@ export function checkDesign(spec: ProductSpec, io: DesignIO, base: string): Desi
     }
   }
 
+  if (pages !== undefined) {
+    if (!/\bempty\b/i.test(pages)) errors.push("page-map.md does not describe the empty state of any page (what a page shows before there is data)");
+    if (!/\b(error|failed|failure)\b/i.test(pages)) errors.push("page-map.md does not describe error states (what the user sees and can do when something fails)");
+  }
+
+  const ds = need("design-system.md");
+  if (ds !== undefined) {
+    const has = (re: RegExp) => re.test(ds);
+    if (!has(/^#{1,4}\s.*\b(subject|audience)\b/im)) errors.push('design-system.md needs a "Subject and audience" section: what the product is, who uses it, its main job');
+    if (!has(/^#{1,4}\s.*\bcolou?r\b/im) || (ds.match(/#[0-9a-f]{6}\b/gi) ?? []).length < 4) errors.push("design-system.md needs a Color section with at least 4 named hex values");
+    if (!has(/^#{1,4}\s.*\b(type|typography|typeface)/im)) errors.push("design-system.md needs a Type section: the typefaces, their roles and the scale");
+    if (!has(/^#{1,4}\s.*\blayout\b/im)) errors.push("design-system.md needs a Layout section: the layout concept, alignment and a wireframe of the key pages");
+    if (!has(/^#{1,4}\s.*\bprinciples?\b/im)) errors.push("design-system.md needs a Principles section: what makes this design specific to this product");
+    if (!has(/^#{1,4}\s.*\b(generic|default|templated)\b/im)) errors.push("design-system.md needs a section reviewing the plan against generic defaults: what you changed and why");
+  }
+
   const api = need("openapi.yaml");
   if (api !== undefined) {
     if (!/^openapi:\s*["']?3\.\d/m.test(api)) errors.push('openapi.yaml must start with an "openapi: 3.x" version line');

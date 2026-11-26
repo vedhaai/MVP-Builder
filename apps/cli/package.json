@@ -1,5 +1,5 @@
 {
-  "name": "mvp-builder",
+  "name": "@vedhaai/mvp-builder",
   "version": "0.2.0",
   "description": "MVP Builder: turn a plain-language requirement into a working MVP, driven from your coding agent",
   "type": "module",
@@ -35,6 +35,13 @@
     "@mvpb/verify": "workspace:*"
   },
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hmanure-vedha/MVP-Builder.git"
+  },
   "engines": {
     "node": ">=20"
   }

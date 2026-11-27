@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { loadState, saveState } from "@mvpb/core";
@@ -104,6 +104,33 @@ describe("board sync", () => {
     await w.run("board", "sync");
     expect(w.all()).toContain("0 created");
     expect((await items()).length).toBe(before);
+  });
+
+  test("a run that died after creating but before logging adopts the issue instead of creating a second", async () => {
+    await w.run("board", "sync");
+    const before = (await items()).map((i) => `${i.cliId}#${i.number}`).sort();
+    // lose every logged result but keep the "pending" marks, and show a stale listing first
+    const log = join(w.root, ".mvpb", "actions.jsonl");
+    const kept = readFileSync(log, "utf8").split("\n").filter((l) => l === "" || l.includes(":pending"));
+    writeFileSync(log, kept.join("\n"));
+    const realList = w.provider.listWorkItems.bind(w.provider);
+    let calls = 0;
+    w.provider.listWorkItems = async (r) => (calls++ === 0 ? [] : realList(r));
+    saveState(w.root, { ...loadState(w.root), step: "board-sync" });
+    await w.run("board", "sync");
+    expect((await items()).map((i) => `${i.cliId}#${i.number}`).sort()).toEqual(before);
+  }, 30000);
+
+  test("two syncs at once are refused; a stale lock does not block", async () => {
+    const lock = join(w.root, ".mvpb", "board-sync.lock");
+    writeFileSync(lock, "1234");
+    await expect(w.run("board", "sync")).rejects.toThrow("Another `mvpb` board sync is running");
+    expect((await items()).length).toBe(0);
+    const old = new Date(Date.now() - 60 * 60 * 1000);
+    utimesSync(lock, old, old);
+    await w.run("board", "sync");
+    expect((await items()).length).toBeGreaterThan(0);
+    expect(existsSync(lock)).toBe(false);
   });
 
   test("progress is mirrored: in progress, blocked, merged (closed), with features and epics rolling up", async () => {

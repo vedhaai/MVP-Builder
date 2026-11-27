@@ -1,3 +1,5 @@
+import { closeSync, mkdirSync, openSync, statSync, unlinkSync, writeSync } from "node:fs";
+import { join } from "node:path";
 import { ActionLog, actionKey, type Engine, type Plan, type ProductSpec, type Story } from "@mvpb/core";
 import type { BoardRef, Provider, RepoRef, WorkItem, WorkItemKind, WorkItemPatch, WorkItemState } from "@mvpb/providers-core";
 
@@ -158,13 +160,66 @@ const same = (a: WorkItem, d: Desired, body: string): WorkItemPatch => {
  * Make the board match the plan. The board is read first, so running this again (or after a
  * crash, or after a replan) creates nothing twice and deletes nothing. Items are matched by CLI ID.
  */
-export async function syncBoard(i: {
+export interface SyncBoardInput {
   root: string;
   engine: Engine;
   provider: Provider;
   spec: ProductSpec;
   plan: Plan;
-}): Promise<BoardSyncResult> {
+  /** How long to wait before trusting a fresh listing after an unfinished create (GitHub's list lags). */
+  settleMs?: number;
+}
+
+const LOCK_STALE_MS = 15 * 60 * 1000;
+
+/** One sync at a time per workspace: two at once both see "missing" and both create. */
+function acquireLock(root: string): () => void {
+  const dir = join(root, ".mvpb");
+  mkdirSync(dir, { recursive: true });
+  const path = join(dir, "board-sync.lock");
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const fd = openSync(path, "wx");
+      writeSync(fd, String(process.pid));
+      closeSync(fd);
+      return () => {
+        try {
+          unlinkSync(path);
+        } catch {
+          /* already gone */
+        }
+      };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+      let age = 0;
+      try {
+        age = Date.now() - statSync(path).mtimeMs;
+      } catch {
+        continue; // released between the two calls
+      }
+      if (age < LOCK_STALE_MS) {
+        throw new Error("Another `mvpb` board sync is running in this workspace. Wait for it to finish, then run again.");
+      }
+      try {
+        unlinkSync(path); // left behind by a crashed run
+      } catch {
+        /* someone else cleaned it */
+      }
+    }
+  }
+  throw new Error("Could not take the board-sync lock (.mvpb/board-sync.lock).");
+}
+
+export async function syncBoard(i: SyncBoardInput): Promise<BoardSyncResult> {
+  const release = acquireLock(i.root);
+  try {
+    return await syncBoardLocked(i);
+  } finally {
+    release();
+  }
+}
+
+async function syncBoardLocked(i: SyncBoardInput): Promise<BoardSyncResult> {
   const state = i.engine.state;
   const repos = state.setup["repos"] as Record<string, { owner: string; name: string }> | undefined;
   const target = repos?.[String(state.setup["layout"]) === "separate" ? "spec" : "main"];
@@ -196,6 +251,23 @@ export async function syncBoard(i: {
       // created in an earlier run that did not finish; the listing may lag, so do not create it again
       numbers.set(d.cliId, Number(logged));
       continue;
+    }
+    // A "pending" mark is written before the create. If it is still there without a result, an
+    // earlier run died (or timed out) around the create, so the issue may exist but not be listed
+    // yet: wait, list again, and adopt it instead of creating a second one.
+    const pendingKey = actionKey(state.buildId, "board", `${d.cliId}:pending`);
+    if (log.get(pendingKey)) {
+      await new Promise((r) => setTimeout(r, i.settleMs ?? 3000));
+      const fresh = (await i.provider.listWorkItems(repo)).find((it) => it.cliId === d.cliId);
+      if (fresh) {
+        log.record(key, String(fresh.number));
+        numbers.set(d.cliId, fresh.number);
+        urls.set(d.cliId, fresh.url);
+        have.set(d.cliId, fresh);
+        continue;
+      }
+    } else {
+      log.record(pendingKey, "pending");
     }
     const parentNumber = d.parent ? n(d.parent) : undefined;
     const created = await i.provider.createWorkItem(repo, board, {

@@ -1,13 +1,12 @@
 <p align="center">
   <a href="https://github.com/hmanure-vedha/MVP-Builder">
-    <img src="https://raw.githubusercontent.com/hmanure-vedha/MVP-Builder/master/docs/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
+    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.3.3/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
   </a>
 </p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@vedhaai/mvp-builder"><img alt="npm version" src="https://img.shields.io/npm/v/@vedhaai/mvp-builder?style=flat-square&color=eb741d" /></a>
-  <a href="https://www.npmjs.com/package/@vedhaai/mvp-builder"><img alt="npm downloads" src="https://img.shields.io/npm/dm/@vedhaai/mvp-builder?style=flat-square&color=f54b30" /></a>
-  <a href="https://github.com/hmanure-vedha/MVP-Builder/blob/master/apps/cli/LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-181820?style=flat-square" /></a>
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-181820?style=flat-square" />
   <img alt="Node.js 20 or higher" src="https://img.shields.io/badge/node-%E2%89%A520-181820?style=flat-square" />
 </p>
 
@@ -145,7 +144,7 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 ## How a build runs
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/hmanure-vedha/MVP-Builder/master/docs/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
+  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.3.3/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
 </p>
 
 | # | Step | Who | What happens |

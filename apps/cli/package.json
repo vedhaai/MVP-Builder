@@ -1,6 +1,6 @@
 {
   "name": "@vedhaai/mvp-builder",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "description": "MVP Builder: turn a plain-language requirement into a working MVP, driven from your coding agent",
   "keywords": [
     "mvp",
@@ -32,6 +32,7 @@
   },
   "files": [
     "bundle",
+    "assets",
     "README.md",
     "LICENSE"
   ],

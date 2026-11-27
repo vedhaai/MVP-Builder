@@ -5,3 +5,5 @@ dist/
 .env
 
 apps/cli/bundle/
+
+apps/cli/assets/

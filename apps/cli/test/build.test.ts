@@ -162,17 +162,17 @@ describe("finishing a story", () => {
     expect(w.gitLog.filter((a) => a[0] === "push" && a.at(-1)?.startsWith("mvpb/S-001"))).toHaveLength(2); // same branch, pushed again
   });
 
-  test("failing local checks never reach the remote; three failures block the story and its dependents wait", async () => {
+  test("failing local checks never reach the remote; five failures block the story and its dependents wait", async () => {
     doWork();
     w.ci.failUnit = true;
-    for (let i = 1; i <= 3; i++) {
+    for (let i = 1; i <= 5; i++) {
       process.exitCode = undefined;
       await w.run("done", "S-001");
       expect(process.exitCode).toBe(1);
       expect(w.last()).toContain("checks failed");
       expect(w.last()).toContain("2 failing");
     }
-    expect(story("S-001")).toMatchObject({ status: "blocked", attempts: 3 });
+    expect(story("S-001")).toMatchObject({ status: "blocked", attempts: 5 });
     expect(w.gitLog.filter((a) => a[0] === "push" && a.at(-1)?.startsWith("mvpb/S-001"))).toHaveLength(0);
     expect((await item("S-001")).blocked).toBe(true);
 

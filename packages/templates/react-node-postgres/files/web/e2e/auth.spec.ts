@@ -40,7 +40,7 @@ test("the dashboard sends signed-out visitors to sign in", async ({ page }) => {
   await expect(page).toHaveURL(/\/login$/);
 });
 
-for (const path of ["/", "/login", "/register"]) {
+for (const path of ["/", "/login", "/register", "/styleguide"]) {
   test(`no serious accessibility violations on ${path}`, async ({ page }) => {
     await page.goto(path);
     const results = await new AxeBuilder({ page }).analyze();
@@ -49,7 +49,7 @@ for (const path of ["/", "/login", "/register"]) {
   });
 }
 
-for (const path of ["/", "/login", "/register"]) {
+for (const path of ["/", "/login", "/register", "/styleguide"]) {
   test(`dark theme: no serious accessibility violations on ${path}`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
     await page.goto(path);

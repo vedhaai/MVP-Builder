@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { baseDir, parseSpec, renderTraceabilityMd, type Engine, type ProductSpec, type TraceRow } from "@mvpb/core";
-import { localRunGuide, type Layout } from "@mvpb/templates";
+import { finishMessage, localRunGuide, type Layout } from "@mvpb/templates";
 import type { FinalReport } from "./finaltest.js";
 import type { PreviewRecord } from "./preview.js";
 
@@ -120,4 +120,25 @@ export function writeHandover(root: string, engine: Engine): string {
   writeFileSync(join(dir, "handover.md"), files.report);
   writeFileSync(join(dir, "run-guide.md"), files.runGuide);
   return join(dir, "handover.md");
+}
+
+/** The closing message once everything is merged: the project is done, how to start it, and a thank-you. */
+export function completionMessage(engine: Engine): string {
+  const state = engine.state;
+  const repos = (state.setup["repos"] ?? {}) as Repos;
+  const spec = (() => {
+    try {
+      return parseSpec(readFileSync(join(engine.root, baseDir(state), "product-spec.json"), "utf8")).spec;
+    } catch {
+      return undefined;
+    }
+  })();
+  return finishMessage({
+    stack: String(state.setup["stack"] ?? "react-node-postgres"),
+    layout: String(state.setup["layout"] ?? "monorepo") as Layout,
+    title: spec?.name ?? String(state.setup["name"] ?? "Your product"),
+    dirs: Object.fromEntries(Object.entries(repos).map(([role, r]) => [role, r.dir])),
+    repos: Object.values(repos).map((r) => r.url),
+    report: `${baseDir(state)}/reports/handover.md`,
+  });
 }

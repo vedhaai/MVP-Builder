@@ -1,4 +1,4 @@
-import { CLI_STEP_INSTRUCTIONS, COMMON_RULES, ROLE_INSTRUCTIONS, ROLE_NAMES, WORKSPACE_AGENTS_MD } from "@mvpb/roles";
+import { CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, WORKSPACE_AGENTS_MD } from "@mvpb/roles";
 
 export interface GeneratedFile {
   /** Workspace-relative, forward slashes. */
@@ -14,12 +14,18 @@ export interface GeneratedFile {
  */
 export const PLUGIN_DIR = ".claude/skills/mvpb";
 
-const LOOP = `Core loop:
+const LOOP = `Core loop. You are the orchestrator: keep this session small by doing the heavy work in fresh subagents, and carry on by yourself until something is genuinely the user's.
 1. Run \`mvpb next --json\`. If it reports \`verify-failed\`, show the issues and stop.
-2. Read the role file named in the result: ${PLUGIN_DIR}/roles/<role>.md. Do the step as that role. Write exactly the output files listed.
-   For the \`reviewer\` role, do NOT review in this session: delegate to the \`mvpb-reviewer\` subagent (it starts with a clean context), telling it the checkpoint and which files to read (the original requirement.md first). It returns the review JSON; you save it to the output file unchanged. If subagents are unavailable, tell the user to run /mvpb:review in a new session.
-3. Run \`mvpb done <step>\` (for a story: \`mvpb done <story-id>\`). If it fails, fix what it reports and retry.
-4. Repeat. Stop when the step's role is \`user\` (approvals, setup questions), when the result is \`paused\`, or when the build is \`complete\`. Tell the user what they need to do.
+2. Read the role file named in the result: ${PLUGIN_DIR}/roles/<role>.md and do the step as that role. Write exactly the output files listed. Heavy roles run in a fresh subagent (clean context), never in this session:
+   - \`reviewer\` -> the \`mvpb-reviewer\` subagent. Tell it the checkpoint and which files to read (the original requirement.md first). It returns the review JSON; you save it to the output file unchanged.
+   - \`coder\` (a story) -> the \`mvpb-coder\` subagent, naming the story ID. It builds that one story, commits and runs \`mvpb done <story-id>\`.
+   - \`designer\` -> \`mvpb-designer\`; \`story-planner\` -> \`mvpb-story-planner\`; \`tester\` -> \`mvpb-tester\`. Name the step and the output folder from \`mvpb next --json\`.
+   Each returns a short summary (done, WAITING and for what, or blocked and why). Act on the summary; do not read the code, diffs or design files yourself. The interviewer role (intake, plan) stays in this session because it talks to the user. If subagents are unavailable, do the step here.
+3. Run \`mvpb done <step>\` yourself only for steps you did yourself (a subagent has already run it for its own step). If it fails, fix what it reports and retry.
+4. Repeat without waiting for the user, through stories, waves and reviews. Every story, wave review and phase starts in a fresh subagent context, so there is nothing to clear or restart. If a subagent reports test-integrity flags, send them to \`mvpb-reviewer\` (subagents cannot call each other), save its JSON where the CLI says, then run \`mvpb done <story-id>\` yourself.
+   If a step reports WAITING for CI or the required check, wait about a minute with a short Bash sleep, then run \`mvpb next --json\` again; if it says a story is awaiting merge, run \`mvpb done <story-id>\` yourself. Do not ask the user, and stop only after about 30 minutes of waiting.
+   Stop only when the step's role is \`user\` (approvals, setup questions), when the result is \`paused\`, a story is blocked after 5 failed attempts, or the build is \`complete\`. Then tell the user exactly what they need to do.
+   When the build is \`complete\`, \`mvpb next\` (without --json) prints the closing message: the project is done, how to start the server and check it, and a thank-you from MVP Builder. Show it to the user exactly as printed, and add nothing that contradicts it.
 
 Never push code yourself (use \`mvpb push\`), never edit .mvpb/, never ask for tokens.`;
 
@@ -87,6 +93,32 @@ You start with no memory of how the work was built. The delegating message names
 `,
 };
 
+/** Heavy roles run in subagents: each call starts with a clean context and only a short summary comes back. */
+function subagent(name: string, role: keyof typeof ROLE_INSTRUCTIONS, description: string, task: string): GeneratedFile {
+  return {
+    path: `.claude/agents/${name}.md`,
+    content: `---
+name: ${name}
+description: ${description}
+---
+${ROLE_INSTRUCTIONS[role]}
+
+${COMMON_RULES}
+
+You are a subagent with a clean context: you know nothing about earlier work except what is in the repo, the specs and the files the CLI names. ${task}
+You cannot start other subagents. If \`mvpb done\` reports test-integrity flags that need a review, do not try to review them yourself: stop and report the flags file path and the review file the CLI asked for.
+Your final message is a short summary for the caller and nothing else: the step or story ID, the outcome (done / WAITING for CI or a review / blocked and why), and for anything not finished, the exact reason and next command. Do not paste code, diffs or file contents.
+`,
+  };
+}
+
+const SUBAGENTS: GeneratedFile[] = [
+  subagent("mvpb-coder", "coder", "MVP Builder coder. Builds exactly one story per call, in a fresh context. Use for every story in the build step.", "The delegating message names the story ID. Build that one story and stop."),
+  subagent("mvpb-designer", "designer", "MVP Builder designer. Writes the design files for the design step, in a fresh context.", "The delegating message names the step and the output folder. Write the design files and run \`mvpb done design\`."),
+  subagent("mvpb-story-planner", "story-planner", "MVP Builder story planner. Splits the approved plan into stories, in a fresh context.", "The delegating message names the step. Write stories.json and run \`mvpb done stories\`."),
+  subagent("mvpb-tester", "tester", "MVP Builder tester. Writes the end-to-end tests for final testing, in a fresh context.", "The delegating message names the step. Do the final-testing work for your role and run the command the CLI names."),
+];
+
 export function renderClaudeCode(): GeneratedFile[] {
   return [
     ...SKILLS,
@@ -98,7 +130,10 @@ export function renderClaudeCode(): GeneratedFile[] {
 
 ${COMMON_RULES}
 ` },
+    { path: `${PLUGIN_DIR}/design-inspiration.md`, content: DESIGN_INSPIRATION },
+    { path: `${PLUGIN_DIR}/design-craft.md`, content: DESIGN_CRAFT },
     REVIEWER_AGENT,
+    ...SUBAGENTS,
     { path: "AGENTS.md", content: WORKSPACE_AGENTS_MD },
     { path: "CLAUDE.md", content: "@AGENTS.md\n" },
   ];

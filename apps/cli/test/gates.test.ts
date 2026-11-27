@@ -92,7 +92,7 @@ describe("wave review", () => {
     expect((await nextJson()).storyId).toBe("S-002");
     work("S-002");
     w.ci.failUnit = true;
-    for (let i = 0; i < 3; i++) await w.run("done", "S-002");
+    for (let i = 0; i < 5; i++) await w.run("done", "S-002");
     w.ci.failUnit = false;
     expect(story("S-002").status).toBe("blocked");
     expect((await nextJson()).storyId).toBe("S-003");

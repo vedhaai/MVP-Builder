@@ -50,13 +50,11 @@ export function Dashboard() {
         </Button>
       }
     >
-      <div className="page-header">
-        <div className="stack stack-sm">
-          <h1>Dashboard</h1>
-          <p className="muted">
-            Signed in as <strong>{me.email}</strong> <Badge>{me.role}</Badge>
-          </p>
-        </div>
+      <div className="hero-card stack stack-sm">
+        <h1>Dashboard</h1>
+        <p>
+          Signed in as <strong>{me.email}</strong> <Badge>{me.role}</Badge>
+        </p>
       </div>
       <Card title="Get started">
         <EmptyState title="Nothing here yet">Your product's features will appear on this page as they are built.</EmptyState>

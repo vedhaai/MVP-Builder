@@ -358,7 +358,7 @@ describe("autopilot: what it will not do", () => {
     await w.run("next", "--json");
     work(w, "S-001");
     w.ci.failUnit = true;
-    for (let i = 0; i < 3; i++) await w.run("done", "S-001");
+    for (let i = 0; i < 5; i++) await w.run("done", "S-001");
     w.ci.failUnit = false;
     // wave 0 holds only S-001, so after its review everything else waits on it
     const agent = new ScriptedAgent();

@@ -282,22 +282,22 @@ describe("spec section 13: escalation", () => {
     await reachBuildWith(ESC_STORIES);
   });
 
-  /** Three failed attempts on S-001. */
+  /** Five failed attempts on S-001. */
   async function blockS1() {
     expect((await nextJson()).storyId).toBe("S-001");
     work("S-001");
     w.ci.failUnit = true;
-    for (let i = 0; i < 3; i++) await w.run("done", "S-001");
+    for (let i = 0; i < 5; i++) await w.run("done", "S-001");
     w.ci.failUnit = false;
-    expect(story("S-001")).toMatchObject({ status: "blocked", attempts: 3 });
+    expect(story("S-001")).toMatchObject({ status: "blocked", attempts: 5 });
   }
 
-  test("after 3 failed attempts: blocked on the board with a pause reason; independent stories keep going, later waves included", async () => {
+  test("after 5 failed attempts: blocked on the board with a pause reason; independent stories keep going, later waves included", async () => {
     await blockS1();
     expect((await item("S-001")).blocked).toBe(true);
     await w.run("status");
     expect(w.last()).toContain("blocked S-001");
-    expect(w.last()).toContain("S-001 blocked after 3 failed attempts");
+    expect(w.last()).toContain("S-001 blocked after 5 failed attempts");
 
     // S-002 does not depend on S-001, so the build goes on
     const n = await nextJson();
@@ -454,7 +454,7 @@ describe("verify --rebuild: .mvpb/ is lost, the board and git are the record", (
     expect((await nextJson()).storyId).toBe("S-001");
     work("S-001");
     w.ci.failUnit = true;
-    for (let i = 0; i < 3; i++) await w.run("done", "S-001");
+    for (let i = 0; i < 5; i++) await w.run("done", "S-001");
     await w.run("descope", "S-004");
     writeFileSync(join(w.root, "replan.json"), JSON.stringify([{ op: "split", id: "S-002", into: [w0("x", "Auth login", { requirements: ["R1"] }), w0("y", "Auth logout")] }]));
     w.answer.value = undefined;
@@ -465,7 +465,7 @@ describe("verify --rebuild: .mvpb/ is lost, the board and git are the record", (
     await loseState();
     await w.run("verify", "--rebuild");
     const after = loadState(w.root);
-    expect(after.stories["S-001"]).toMatchObject({ status: "blocked", attempts: 3 });
+    expect(after.stories["S-001"]).toMatchObject({ status: "blocked", attempts: 5 });
     expect(after.stories["S-004"]!.status).toBe("descoped");
     expect(after.stories["S-002"]).toMatchObject({ status: "split", replacedBy: ["S-005", "S-006"] });
     expect(after.stories["S-005"]!.splitFrom).toBe("S-002");

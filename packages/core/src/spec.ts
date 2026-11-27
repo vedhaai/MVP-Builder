@@ -43,8 +43,10 @@ export const ProductSpec = z.object({
       typography: z.string().optional(),
       theme: z.enum(["light", "dark", "system"]).default("system"),
       layout: z.string().optional(),
+      /** Designs the user likes: links, image files or short notes. The designer studies them and says what it took from each. */
+      references: z.array(z.string()).default([]),
     })
-    .default({ brandColors: [], theme: "system" }),
+    .default({ brandColors: [], references: [], theme: "system" }),
   assumptions: z.array(z.string()).default([]),
 });
 export type ProductSpec = z.infer<typeof ProductSpec>;

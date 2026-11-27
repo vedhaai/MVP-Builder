@@ -27,7 +27,7 @@ import { requiredCheckContext } from "./scaffold.js";
 import { publishDesign, publishHandover } from "./publish.js";
 import { HttpArm, msalAuth, type Arm } from "./azure.js";
 import { deployPreview, destroyPreview, setupPreview, type PreviewDeps, type PreviewRecord } from "./preview.js";
-import { writeHandover } from "./handover.js";
+import { completionMessage, writeHandover } from "./handover.js";
 import { syncBoard } from "./board.js";
 import { measureStory, prepareStory } from "./story.js";
 import { bugStories, finalTestStory, runFinalTesting, writeFinalReport } from "./finaltest.js";
@@ -584,8 +584,7 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
       if (r.status === "failed") process.exitCode = 1;
       if (r.status === "merged") {
         await tryBoardSync();
-        const repos = (engine.state.setup["repos"] ?? {}) as Record<string, { url: string }>;
-        ctx.out(`The build is complete. Repositories: ${Object.values(repos).map((x) => x.url).join(", ")}. See ${baseDir(engine.state)}/reports/handover.md.`);
+        ctx.out(completionMessage(engine));
       }
     });
 
@@ -830,7 +829,7 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
             (extra.branch ? `\nBranch: ${extra.branch} in ${extra.repos!.join(", ")}. Commit after each task; keep PROGRESS.md current; finish with mvpb done ${n.storyId}.` : "")
           : n.kind === "paused"
             ? `Paused: ${n.reason}`
-            : "Build complete.";
+            : completionMessage(engine);
       print(ctx, !!o.json, { ...n, ...extra }, text);
     });
 
@@ -911,8 +910,10 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
         log: ctx.out,
       });
       const spent = `Spent about $${r.spentUsd.toFixed(2)} on the agent.`;
-      if (r.status === "complete") ctx.out(`The build is complete. ${spent}`);
-      else {
+      if (r.status === "complete") {
+        ctx.out(completionMessage(eng()));
+        ctx.out(spent);
+      } else {
         ctx.out(`${r.status === "needs-user" ? "Your turn" : "Stopped"}: ${r.reason} ${spent}`);
         process.exitCode = r.status === "stopped" ? 1 : 0;
       }

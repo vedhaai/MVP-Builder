@@ -13,7 +13,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:json": "vitest run --reporter=json --outputFile=.mvpb-results/unit.json",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "shots": "node shots.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

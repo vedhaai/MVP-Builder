@@ -50,10 +50,17 @@ describe("handover", () => {
     await w.provider.postStatus(ref, pr.headSha, "success", "checks");
     await w.run("handover");
     expect(w.all()).toContain("MERGED: Handover merged");
-    expect(w.last()).toContain("The build is complete");
+    expect(w.last()).toContain("The project is done.");
+    expect(w.last()).toContain("You can start the server now");
+    expect(w.last()).toContain("pnpm db:migrate");
+    expect(w.last()).toContain("http://localhost:3000");
     expect(w.last()).toContain("https://fake.test/alice/team-task-tracker");
+    expect(w.last().trim().endsWith("Thank you from MVP Builder.")).toBe(true);
     expect(state(w).completed).toBe(true);
     expect(await nextJson(w)).toEqual({ kind: "complete" });
+    await w.run("next");
+    expect(w.last()).toContain("The project is done.");
+    expect(w.last()).toContain("Thank you from MVP Builder.");
     await w.run("status", "--json");
     expect(JSON.parse(w.last())).toMatchObject({ percent: 100, completed: true });
     expect((await w.provider.getPullRequest(ref, pr.number))?.state).toBe("merged");

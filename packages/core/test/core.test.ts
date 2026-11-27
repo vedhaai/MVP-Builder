@@ -198,7 +198,7 @@ describe("engine", () => {
     expect(e.next()).toMatchObject({ kind: "step", step: "final-testing" });
   });
 
-  test("three failures block a story; independent stories keep going; dependents wait", async () => {
+  test("five failures block a story; independent stories keep going; dependents wait", async () => {
     saveState(
       root,
       buildState([
@@ -210,9 +210,9 @@ describe("engine", () => {
     const e = new Engine(root, ports(async (s) => ({ passed: s.id !== "S-001", detail: "red" })));
 
     e.next();
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < 5; i++) {
       expect((await e.done("S-001")).ok).toBe(false);
-      if (i < 2) e.next();
+      if (i < 4) e.next();
     }
     expect(e.state.stories["S-001"]!.status).toBe("blocked");
     expect(e.status().blocked).toEqual(["S-001"]);

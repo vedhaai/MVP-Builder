@@ -117,6 +117,45 @@ export interface RunGuideOptions {
   dirs: Partial<Record<RepoRole, string>>;
 }
 
+/**
+ * What to say when the whole build is finished: start the server, check it, and a thank-you.
+ * Short and copy-pasteable; the full guide is in the handover report.
+ */
+export function finishMessage(o: RunGuideOptions & { repos?: string[]; report?: string }): string {
+  if (!(STACK_IDS as readonly string[]).includes(o.stack)) throw new Error(`Unknown stack ${o.stack}`);
+  const db = "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app";
+  const steps =
+    o.layout === "monorepo"
+      ? [
+          `cd ${o.dirs.main ?? "app"}`,
+          "docker compose up -d --wait",
+          "pnpm install",
+          `${db} pnpm db:migrate`,
+          `${db} pnpm --filter ./apps/api dev      # API on http://localhost:4000 (run this in one terminal)`,
+          "pnpm --filter ./apps/web dev            # web app on http://localhost:3000 (run this in another)",
+        ]
+      : [
+          `cd ${o.dirs.api ?? "api"}`,
+          "docker compose up -d --wait",
+          "pnpm install",
+          `${db} pnpm db:migrate`,
+          `${db} pnpm dev      # API on http://localhost:4000 (run this in one terminal)`,
+          `cd ../${o.dirs.web ?? "web"} && pnpm install && pnpm dev      # web app on http://localhost:3000 (run this in another)`,
+        ];
+  return [
+    "The project is done.",
+    `${o.title} is built, tested and merged.${o.repos?.length ? ` Repositories: ${o.repos.join(", ")}.` : ""}`,
+    "",
+    "You can start the server now and check it yourself:",
+    ...steps.map((s) => `  ${s}`),
+    "",
+    "Then open http://localhost:3000, create an account, sign in and try what you asked for.",
+    `The full run guide, test results and decisions are in ${o.report ?? "the handover report"}.`,
+    "",
+    "Thank you from MVP Builder.",
+  ].join("\n");
+}
+
 /** How to run the finished product on a laptop. Specific to the stack, so it lives with the template. */
 export function localRunGuide(o: RunGuideOptions): string {
   if (!(STACK_IDS as readonly string[]).includes(o.stack)) throw new Error(`Unknown stack ${o.stack}`);

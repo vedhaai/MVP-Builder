@@ -9,7 +9,7 @@ import { addStories, importPlan } from "./replan.js";
 import { parseSpec } from "./spec.js";
 import { fixStoriesFromFindings, parseStories } from "./stories.js";
 
-export const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 5;
 
 export interface Measurement {
   /** false is a failed attempt (counts toward the 3). */

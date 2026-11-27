@@ -45,16 +45,15 @@ describe("measured results", () => {
     expect(e.state.stories["S-001"]).toMatchObject({ status: "in_progress", attempts: 0 });
   });
 
-  test("a failure after review reopens the story on the same branch and counts; three block it", async () => {
-    const { e } = engine([{ passed: true, status: "in_review" }, { passed: false, detail: "CI failed" }, { passed: false, detail: "red again" }, { passed: false, detail: "still red" }]);
+  test("a failure after review reopens the story on the same branch and counts; five block it", async () => {
+    const { e } = engine([{ passed: true, status: "in_review" }, { passed: false, detail: "CI failed" }, { passed: false, detail: "red again" }, { passed: false, detail: "still red" }, { passed: false, detail: "red 4" }, { passed: false, detail: "red 5" }]);
     e.next();
     await e.done("S-001");
     expect(await e.done("S-001")).toEqual({ ok: false, reason: "CI failed" });
     expect(e.state.stories["S-001"]).toMatchObject({ status: "in_progress", attempts: 1, note: "CI failed" });
-    await e.done("S-001");
-    await e.done("S-001");
-    expect(e.state.stories["S-001"]).toMatchObject({ status: "blocked", attempts: 3 });
-    expect(e.state.pauseReason).toContain("blocked after 3 failed attempts");
+    for (let i = 0; i < 4; i++) await e.done("S-001");
+    expect(e.state.stories["S-001"]).toMatchObject({ status: "blocked", attempts: 5 });
+    expect(e.state.pauseReason).toContain("blocked after 5 failed attempts");
   });
 
   test("updates are recorded even when the attempt fails (the CLI learned something)", async () => {

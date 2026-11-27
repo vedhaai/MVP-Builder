@@ -26,6 +26,8 @@ test("init writes the /mvpb:* commands, roles, reviewer subagent and workspace i
   }
   expect(has(".claude/skills/mvpb/roles/coder.md")).toBe(true);
   expect(has(".claude/agents/mvpb-reviewer.md")).toBe(true);
+  expect(has(".claude/skills/mvpb/design-inspiration.md")).toBe(true);
+  expect(has(".claude/skills/mvpb/design-craft.md")).toBe(true);
   expect(has("AGENTS.md")).toBe(true);
   expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toContain("@AGENTS.md");
   expect(loadState(root).step).toBe("intake");
@@ -40,6 +42,23 @@ test("commands are user-only and the reviewer is read-only", async () => {
   const reviewer = readFileSync(join(root, ".claude/agents/mvpb-reviewer.md"), "utf8");
   const toolsLine = reviewer.split("\n").find((l) => l.startsWith("tools:"));
   expect(toolsLine).toBe("tools: Read, Glob, Grep");
+});
+
+test("heavy roles run in fresh subagents and the loop carries on by itself, with no /clear step", async () => {
+  await run("init");
+  for (const a of ["mvpb-coder", "mvpb-designer", "mvpb-story-planner", "mvpb-tester"]) {
+    const t = readFileSync(join(root, `.claude/agents/${a}.md`), "utf8");
+    expect(t).toContain(`name: ${a}`);
+    expect(t.split("\n").some((l) => l.startsWith("tools:"))).toBe(false); // inherits the tools it needs
+    expect(t).toContain("clean context");
+  }
+  for (const c of ["start", "continue"]) {
+    const t = readFileSync(join(root, `.claude/commands/mvpb/${c}.md`), "utf8");
+    for (const a of ["mvpb-coder", "mvpb-designer", "mvpb-story-planner", "mvpb-tester", "mvpb-reviewer"]) expect(t).toContain(a);
+    expect(t).not.toContain("/clear");
+    expect(t).toContain("without waiting for the user");
+    expect(t).toContain("awaiting merge");
+  }
 });
 
 test("no file contains a token or credential", async () => {

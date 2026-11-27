@@ -1,6 +1,6 @@
 {
   "name": "@vedhaai/mvp-builder",
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "MVP Builder: turn a plain-language requirement into a working MVP, driven from your coding agent",
   "keywords": [
     "mvp",

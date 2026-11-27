@@ -1,5 +1,5 @@
 <p align="center">
-  <a href="https://github.com/hmanure-vedha/MVP-Builder">
+  <a href="https://github.com/vedhaai/MVP-Builder">
     <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.3.3/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
   </a>
 </p>
@@ -250,8 +250,8 @@ cd my-app && mvpb init        # refreshes the commands, roles and subagents in a
 
 ## Documentation
 
-→ [Product and build plan](https://github.com/hmanure-vedha/MVP-Builder/blob/master/docs/PLAN.md)<br />
-→ [Decision log](https://github.com/hmanure-vedha/MVP-Builder/blob/master/docs/DECISIONS.md): every choice and why it was made
+→ [Product and build plan](https://github.com/vedhaai/MVP-Builder/blob/master/docs/PLAN.md)<br />
+→ [Decision log](https://github.com/vedhaai/MVP-Builder/blob/master/docs/DECISIONS.md): every choice and why it was made
 
 ## Contributing
 
@@ -275,7 +275,7 @@ pnpm lint
 node scripts/verify-templates.mjs all    # renders the template and runs its own tests (needs Docker)
 ```
 
-Please read the [decision log](https://github.com/hmanure-vedha/MVP-Builder/blob/master/docs/DECISIONS.md) before changing behavior, and add a line when you decide something.
+Please read the [decision log](https://github.com/vedhaai/MVP-Builder/blob/master/docs/DECISIONS.md) before changing behavior, and add a line when you decide something.
 
 ## License
 

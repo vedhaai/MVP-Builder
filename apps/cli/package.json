@@ -17,13 +17,13 @@
     "postgres",
     "cli"
   ],
-  "homepage": "https://github.com/hmanure-vedha/MVP-Builder#readme",
+  "homepage": "https://github.com/vedhaai/MVP-Builder#readme",
   "bugs": {
-    "url": "https://github.com/hmanure-vedha/MVP-Builder/issues"
+    "url": "https://github.com/vedhaai/MVP-Builder/issues"
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/hmanure-vedha/MVP-Builder.git"
+    "url": "git+https://github.com/vedhaai/MVP-Builder.git"
   },
   "license": "MIT",
   "type": "module",

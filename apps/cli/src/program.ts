@@ -42,7 +42,18 @@ import { rebuildWorkspace } from "./rebuild.js";
 import { pushBranch } from "./push.js";
 import { defaultServices, type Services } from "./services.js";
 
-export const VERSION = "0.2.0";
+/**
+ * The version comes from package.json, so it can never drift from what was published. The source folder,
+ * the compiled output and the published bundle each sit one folder below the package root.
+ */
+export const VERSION: string = (() => {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version?: string };
+    return pkg.version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+})();
 
 export interface CliContext {
   root: string;

@@ -1,9 +1,8 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useState, type FormEvent } from "react";
-import { AppShell } from "../components/AppShell";
 import { Alert } from "../components/Alert";
+import { AuthLayout } from "../components/AuthLayout";
 import { Button } from "../components/Button";
-import { Card } from "../components/Card";
 import { Field } from "../components/Field";
 import { api } from "../lib/api";
 
@@ -27,21 +26,18 @@ export function Login() {
   }
 
   return (
-    <AppShell centered>
-      <Card>
-        <h1>Sign in</h1>
-        <form onSubmit={onSubmit} noValidate className="stack">
-          <Field label="Email" id="email" name="email" type="email" autoComplete="email" required />
-          <Field label="Password" id="password" name="password" type="password" autoComplete="current-password" required />
-          {error && <Alert tone="error">{error}</Alert>}
-          <Button type="submit" busy={busy} block>
-            Sign in
-          </Button>
-        </form>
-        <p className="muted text-sm">
-          New here? <Link to="/register">Create an account</Link>
-        </p>
-      </Card>
-    </AppShell>
+    <AuthLayout title="Sign in" subtitle="Enter your email and password to pick up where you left off.">
+      <form onSubmit={onSubmit} noValidate className="stack">
+        <Field label="Email" id="email" name="email" type="email" autoComplete="email" icon="mail" placeholder="you@example.com" required />
+        <Field label="Password" id="password" name="password" type="password" autoComplete="current-password" icon="lock" required />
+        {error && <Alert tone="error">{error}</Alert>}
+        <Button type="submit" busy={busy} block>
+          Sign in
+        </Button>
+      </form>
+      <p className="muted text-sm">
+        New here? <Link to="/register">Create an account</Link>
+      </p>
+    </AuthLayout>
   );
 }

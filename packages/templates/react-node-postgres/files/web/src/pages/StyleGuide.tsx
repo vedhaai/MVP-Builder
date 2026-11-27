@@ -5,6 +5,7 @@ import { Avatar } from "../components/Avatar";
 import { Badge } from "../components/Badge";
 import { Button } from "../components/Button";
 import { Card } from "../components/Card";
+import { DataTable } from "../components/DataTable";
 import { EmptyState } from "../components/EmptyState";
 import { Field } from "../components/Field";
 import { List, ListRow } from "../components/ListRow";
@@ -50,10 +51,58 @@ export function StyleGuide() {
         </Card>
 
         <div className="grid">
-          <StatCard label="Open items" value="12" hint="3 due today" />
-          <StatCard label="Completed" value="48" hint="This month" />
-          <StatCard label="On track" value="92%" hint="Up from 88%" />
+          <StatCard label="Open items" value="12" icon="records" hint="3 due today" trend={{ value: "12%", direction: "up" }} />
+          <StatCard label="Completed" value="48" icon="chart" hint="This month" trend={{ value: "8%", direction: "up" }} />
+          <StatCard label="Overdue" value="3" icon="bell" hint="Needs attention" trend={{ value: "10%", direction: "down" }} />
         </div>
+
+        <DataTable
+          label="Sample records"
+          toolbar={
+            <>
+              <SearchField label="Search records" />
+              <Segmented
+                label="Status"
+                value={view}
+                onChange={setView}
+                options={[
+                  { value: "all", label: "All" },
+                  { value: "tasks", label: "Active" },
+                  { value: "notes", label: "Archived" },
+                ]}
+              />
+            </>
+          }
+          columns={[
+            {
+              key: "name",
+              header: "Name",
+              render: (r) => (
+                <span className="cell-person">
+                  <Avatar name={r.name} size="sm" />
+                  <span>
+                    <strong>{r.name}</strong>
+                    <span className="muted text-sm">{r.owner}</span>
+                  </span>
+                </span>
+              ),
+            },
+            { key: "status", header: "Status", render: (r) => <Badge tone={r.tone}>{r.status}</Badge> },
+            { key: "updated", header: "Updated" },
+          ]}
+          rows={[
+            { id: "1", name: "Vendor list", owner: "Operations", status: "Draft", tone: undefined, updated: "1 day ago" },
+            { id: "2", name: "Office lease", owner: "Legal", status: "Active", tone: "success" as const, updated: "3 days ago" },
+            { id: "3", name: "Q3 budget", owner: "Finance", status: "Overdue", tone: "danger" as const, updated: "2 hours ago" },
+          ]}
+          rowKey={(r) => r.id}
+          actions={() => (
+            <Button variant="ghost" small>
+              Open
+            </Button>
+          )}
+          empty={<EmptyState title="No records yet">Create the first one to see it here.</EmptyState>}
+        />
 
         <Card title="Forms">
           <div className="stack">

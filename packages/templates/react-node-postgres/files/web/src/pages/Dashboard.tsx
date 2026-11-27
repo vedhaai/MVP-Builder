@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { AppShell } from "../components/AppShell";
+import { AppFrame, type NavGroup } from "../components/AppFrame";
 import { Badge } from "../components/Badge";
-import { Button } from "../components/Button";
-import { Card } from "../components/Card";
+import { DataTable } from "../components/DataTable";
 import { EmptyState } from "../components/EmptyState";
+import { SearchField } from "../components/SearchField";
+import { StatCard } from "../components/StatCard";
 import { api } from "../lib/api";
 
 interface Me {
@@ -12,6 +13,9 @@ interface Me {
   email: string;
   role: string;
 }
+
+/** Stories add the product's own pages here, grouped the way the page map groups them. */
+const NAV: NavGroup[] = [{ label: "Overview", items: [{ to: "/dashboard", label: "Dashboard", icon: "home" }] }];
 
 export function Dashboard() {
   const navigate = useNavigate();
@@ -31,7 +35,7 @@ export function Dashboard() {
 
   if (!me) {
     return (
-      <AppShell>
+      <main className="centered">
         <div className="stack" aria-busy="true">
           <span className="visually-hidden" role="status">
             Loading…
@@ -39,26 +43,36 @@ export function Dashboard() {
           <span className="skeleton skeleton-title" />
           <span className="skeleton skeleton-block" />
         </div>
-      </AppShell>
+      </main>
     );
   }
   return (
-    <AppShell
-      nav={
-        <Button variant="secondary" small type="button" onClick={signOut}>
-          Sign out
-        </Button>
-      }
-    >
-      <div className="hero-card stack stack-sm">
-        <h1>Dashboard</h1>
-        <p>
-          Signed in as <strong>{me.email}</strong> <Badge>{me.role}</Badge>
-        </p>
+    <AppFrame groups={NAV} user={me.email} onSignOut={signOut}>
+      <div className="page-header">
+        <div className="stack stack-sm">
+          <h1>Dashboard</h1>
+          <p className="muted">
+            Signed in as <strong>{me.email}</strong> <Badge>{me.role}</Badge>
+          </p>
+        </div>
       </div>
-      <Card title="Get started">
-        <EmptyState title="Nothing here yet">Your product's features will appear on this page as they are built.</EmptyState>
-      </Card>
-    </AppShell>
+      <div className="grid">
+        <StatCard label="Total" value="0" icon="chart" hint="Appears once there is data" />
+        <StatCard label="In progress" value="0" icon="records" hint="Appears once there is data" />
+        <StatCard label="Completed" value="0" icon="home" hint="Appears once there is data" />
+        <StatCard label="Team members" value="1" icon="user" hint="Just you for now" />
+      </div>
+      <DataTable
+        label="Recent activity"
+        columns={[
+          { key: "name", header: "Name" },
+          { key: "status", header: "Status" },
+        ]}
+        rows={[] as { id: string; name: string; status: string }[]}
+        rowKey={(r) => r.id}
+        toolbar={<SearchField label="Search recent activity" />}
+        empty={<EmptyState title="Nothing here yet">Your product's features will appear on this page as they are built.</EmptyState>}
+      />
+    </AppFrame>
   );
 }

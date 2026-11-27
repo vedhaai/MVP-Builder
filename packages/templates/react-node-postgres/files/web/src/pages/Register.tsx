@@ -1,9 +1,8 @@
 import { Link, useNavigate } from "react-router-dom";
 import { useState, type FormEvent } from "react";
-import { AppShell } from "../components/AppShell";
 import { Alert } from "../components/Alert";
+import { AuthLayout } from "../components/AuthLayout";
 import { Button } from "../components/Button";
-import { Card } from "../components/Card";
 import { Field } from "../components/Field";
 import { api } from "../lib/api";
 import { validateCredentials } from "../lib/validate";
@@ -32,30 +31,28 @@ export function Register() {
   }
 
   return (
-    <AppShell centered>
-      <Card>
-        <h1>Create account</h1>
-        <form onSubmit={onSubmit} noValidate className="stack">
-          <Field label="Email" id="email" name="email" type="email" autoComplete="email" required />
-          <Field
-            label="Password"
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="new-password"
-            required
-            minLength={8}
-            hint="At least 8 characters."
-          />
-          {error && <Alert tone="error">{error}</Alert>}
-          <Button type="submit" busy={busy} block>
-            Create account
-          </Button>
-        </form>
-        <p className="muted text-sm">
-          Already have an account? <Link to="/login">Sign in</Link>
-        </p>
-      </Card>
-    </AppShell>
+    <AuthLayout title="Create account" subtitle="It takes a minute. You can change everything later.">
+      <form onSubmit={onSubmit} noValidate className="stack">
+        <Field label="Email" id="email" name="email" type="email" autoComplete="email" icon="mail" placeholder="you@example.com" required />
+        <Field
+          label="Password"
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="new-password"
+          icon="lock"
+          required
+          minLength={8}
+          hint="At least 8 characters."
+        />
+        {error && <Alert tone="error">{error}</Alert>}
+        <Button type="submit" busy={busy} block>
+          Create account
+        </Button>
+      </form>
+      <p className="muted text-sm">
+        Already have an account? <Link to="/login">Sign in</Link>
+      </p>
+    </AuthLayout>
   );
 }

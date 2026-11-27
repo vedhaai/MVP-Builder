@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/hmanure-vedha/MVP-Builder">
-    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@latest/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
+    <img src="docs/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
   </a>
 </p>
 
@@ -144,7 +144,7 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 ## How a build runs
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@latest/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
+  <img src="docs/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
 </p>
 
 | # | Step | Who | What happens |

@@ -2,6 +2,30 @@
   "name": "@vedhaai/mvp-builder",
   "version": "0.3.2",
   "description": "MVP Builder: turn a plain-language requirement into a working MVP, driven from your coding agent",
+  "keywords": [
+    "mvp",
+    "ai",
+    "claude-code",
+    "coding-agent",
+    "agentic",
+    "scaffold",
+    "github",
+    "project-board",
+    "spec-driven",
+    "react",
+    "fastify",
+    "postgres",
+    "cli"
+  ],
+  "homepage": "https://github.com/hmanure-vedha/MVP-Builder#readme",
+  "bugs": {
+    "url": "https://github.com/hmanure-vedha/MVP-Builder/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hmanure-vedha/MVP-Builder.git"
+  },
+  "license": "MIT",
   "type": "module",
   "bin": {
     "mvpb": "bundle/index.js"
@@ -16,7 +40,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "bundle": "node bundle.mjs",
-    "prepack": "pnpm build && node bundle.mjs"
+    "prepack": "node ../../scripts/sync-readme.mjs && pnpm build && node bundle.mjs"
   },
   "dependencies": {
     "@azure/msal-node": "^7.2.3",
@@ -34,13 +58,8 @@
     "@mvpb/templates": "workspace:*",
     "@mvpb/verify": "workspace:*"
   },
-  "license": "MIT",
   "publishConfig": {
     "access": "public"
-  },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/hmanure-vedha/MVP-Builder.git"
   },
   "engines": {
     "node": ">=20"

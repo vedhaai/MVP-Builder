@@ -1,0 +1,64 @@
+import { mkdtempSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, test } from "vitest";
+import { agentSpec } from "../src/agents.js";
+import { agentPrompt } from "../src/autopilot.js";
+import { PlainHeadless, classifyPlainOutput, codexArgs, geminiArgs, scrubEnv } from "../src/headless.js";
+import { initWorkspace } from "../src/init.js";
+
+let root: string;
+beforeEach(() => (root = mkdtempSync(join(tmpdir(), "mvpb-agents-"))));
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+const read = (p: string) => readFileSync(join(root, p), "utf8");
+
+test("each agent gets its own command files, shared roles and no Claude-only paths", () => {
+  const cases: [string, string[]][] = [
+    ["codex", [".agents/skills/mvpb-start/SKILL.md", ".agents/skills/mvpb-continue/SKILL.md"]],
+    ["gemini", [".gemini/commands/mvpb/start.toml", "GEMINI.md"]],
+    ["cursor", [".cursor/commands/mvpb-start.md", ".cursor/commands/mvpb-review.md"]],
+    ["copilot", [".github/prompts/mvpb-start.prompt.md", ".github/copilot-instructions.md"]],
+  ];
+  for (const [agent, files] of cases) {
+    const dir = join(root, agent);
+    initWorkspace(dir, agent);
+    for (const f of [...files, ".agents/mvpb/roles/coder.md", ".agents/mvpb/design-craft.md", "AGENTS.md"]) {
+      expect(existsSync(join(dir, f)), `${agent}: ${f}`).toBe(true);
+    }
+    expect(existsSync(join(dir, ".claude"))).toBe(false);
+    const agentsMd = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    expect(agentsMd).toContain(".agents/mvpb/roles/");
+    expect(agentsMd).not.toContain(".claude/");
+    expect(readFileSync(join(dir, ".agents/mvpb/roles/reviewer.md"), "utf8")).not.toContain("mvpb-reviewer");
+  }
+  expect(read("gemini/.gemini/commands/mvpb/start.toml")).toContain("{{args}}");
+  expect(read("gemini/GEMINI.md")).toContain("@./AGENTS.md");
+  expect(read("codex/AGENTS.md")).toContain("$mvpb-start");
+  expect(read("cursor/AGENTS.md")).toContain("/mvpb-start");
+  expect(read("copilot/.github/prompts/mvpb-start.prompt.md")).toContain("agent: agent");
+});
+
+test("claude stays the default and unknown agents are refused", () => {
+  initWorkspace(root);
+  expect(existsSync(join(root, ".claude/commands/mvpb/start.md"))).toBe(true);
+  expect(() => agentSpec("vim")).toThrow(/Unknown agent/);
+});
+
+test("the autopilot prompt points at the agent's own role files and skips the subagent hint", () => {
+  const n = { kind: "step", step: "wave-review", role: "reviewer", wave: 1, outputs: [] } as never;
+  const p = agentPrompt(n, undefined, ".agents/mvpb", false);
+  expect(p).toContain(".agents/mvpb/roles/reviewer.md");
+  expect(p).not.toContain("subagent");
+  expect(agentPrompt(n, undefined)).toContain("mvpb-reviewer");
+});
+
+test("headless runners: args, env scrubbing, API key required, error classification", () => {
+  expect(codexArgs("do it")).toContain("workspace-write");
+  expect(geminiArgs("do it").slice(0, 2)).toEqual(["-p", "do it"]);
+  expect(scrubEnv({ GITHUB_TOKEN: "x", OPENAI_API_KEY: "k" })).toEqual({ OPENAI_API_KEY: "k" });
+  expect(() => PlainHeadless.requireApiKey("codex", {})).toThrow(/OPENAI_API_KEY/);
+  expect(() => PlainHeadless.requireApiKey("gemini", { GEMINI_API_KEY: "k" })).not.toThrow();
+  expect(classifyPlainOutput("done", "", 0)).toEqual({ ok: true, text: "done" });
+  expect(classifyPlainOutput("", "401 invalid api key", 1).error).toMatchObject({ kind: "auth" });
+  expect(classifyPlainOutput("", "429 too many requests", 1).error).toMatchObject({ kind: "spend_cap" });
+});

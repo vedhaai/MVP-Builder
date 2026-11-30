@@ -1,20 +1,24 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { renderClaudeCode } from "@mvpb/adapter-claude-code";
 import { MVPB_DIR, newState, saveState, stateExists } from "@mvpb/core";
+import { agentSpec } from "./agents.js";
 
 export interface InitResult {
   root: string;
   created: boolean;
   files: string[];
+  /** The agent the command files were written for. */
+  agent: string;
+  openHint: string;
 }
 
 /**
  * Create a workspace root (empty folder) and write the tool command files.
  * Re-running in an existing workspace only regenerates the command files.
  */
-export function initWorkspace(dir: string): InitResult {
+export function initWorkspace(dir: string, agent = "claude"): InitResult {
+  const spec = agentSpec(agent);
   const root = resolve(dir);
   mkdirSync(root, { recursive: true });
 
@@ -32,13 +36,13 @@ export function initWorkspace(dir: string): InitResult {
     saveState(root, newState(`b-${randomBytes(4).toString("hex")}`));
   }
 
-  const files = renderClaudeCode();
+  const files = spec.render();
   for (const f of files) {
     const target = join(root, f.path);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, f.content);
   }
-  return { root, created: !existing, files: files.map((f) => f.path) };
+  return { root, created: !existing, files: files.map((f) => f.path), agent: spec.id, openHint: spec.openHint };
 }
 
 export const workspaceReady = (root: string) => existsSync(join(root, MVPB_DIR, "state.json"));

@@ -1,5 +1,8 @@
 import { CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, WORKSPACE_AGENTS_MD } from "@mvpb/roles";
 
+/** Re-exported so the CLI can render the same roles for other coding agents. */
+export { CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, WORKSPACE_AGENTS_MD };
+
 export interface GeneratedFile {
   /** Workspace-relative, forward slashes. */
   path: string;

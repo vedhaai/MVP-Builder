@@ -1,0 +1,88 @@
+/**
+ * Headless runners for the agents other than Claude Code: Codex (`codex exec`) and Gemini CLI
+ * (`gemini -p`). API-key authentication only, like Claude (docs/DECISIONS.md). Neither reports a
+ * cost, so `--max-budget-usd` cannot stop them. Flags and error wording are from each tool's docs
+ * and unverified against a live run; classification reuses the tested text classifier.
+ */
+import { spawn } from "node:child_process";
+import type { AgentResult, AgentRunner } from "./autopilot.js";
+import { classifyError } from "./claudeRunner.js";
+import { isAgentId, type AgentId } from "./agents.js";
+
+/** Environment the agent gets: its own API key, no other logins, no git or cloud tokens. */
+export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (/^(ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN|AZURE_.*|MVPB_.*TOKEN.*)$/i.test(k)) continue;
+    out[k] = v;
+  }
+  return out;
+}
+
+export function codexArgs(prompt: string): string[] {
+  return ["exec", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "--skip-git-repo-check", prompt];
+}
+
+export const GEMINI_ALLOWED_TOOLS = [
+  "read_file", "write_file", "replace", "glob", "search_file_content", "list_directory",
+  "run_shell_command(mvpb)", "run_shell_command(git)", "run_shell_command(pnpm)", "run_shell_command(npm)",
+  "run_shell_command(npx)", "run_shell_command(node)", "run_shell_command(ls)", "run_shell_command(mkdir)", "run_shell_command(cat)",
+];
+
+export function geminiArgs(prompt: string): string[] {
+  return ["-p", prompt, "--allowed-tools", ...GEMINI_ALLOWED_TOOLS];
+}
+
+/** Plain-text output: exit 0 is success; otherwise the message is classified the same way as Claude's. */
+export function classifyPlainOutput(stdout: string, stderr: string, exitCode: number): AgentResult {
+  if (exitCode === 0) return { ok: true, text: stdout.trim() };
+  const message = (stderr.trim() || stdout.trim() || `exit code ${exitCode}`).slice(-2000);
+  return { ok: false, text: message, error: classifyError(message) };
+}
+
+interface Profile {
+  label: string;
+  command: string;
+  keyVars: string[];
+  args(prompt: string): string[];
+}
+
+const PROFILES: Record<Exclude<AgentId, "claude" | "cursor" | "copilot">, Profile> = {
+  codex: { label: "Codex", command: "codex", keyVars: ["OPENAI_API_KEY", "CODEX_API_KEY"], args: codexArgs },
+  gemini: { label: "Gemini CLI", command: "gemini", keyVars: ["GEMINI_API_KEY"], args: geminiArgs },
+};
+
+export type HeadlessId = keyof typeof PROFILES;
+export const headlessIds = Object.keys(PROFILES) as HeadlessId[];
+export const hasHeadless = (id: string): id is HeadlessId => isAgentId(id) && id in PROFILES;
+
+export class PlainHeadless implements AgentRunner {
+  private readonly p: Profile;
+  constructor(id: HeadlessId, private readonly env: NodeJS.ProcessEnv = process.env, command?: string) {
+    this.p = { ...PROFILES[id], ...(command ? { command } : {}) };
+  }
+
+  static requireApiKey(id: HeadlessId, env: NodeJS.ProcessEnv = process.env): void {
+    const p = PROFILES[id];
+    if (!p.keyVars.some((k) => env[k])) {
+      throw new Error(`mvpb run with ${p.label} needs ${p.keyVars.join(" or ")} (your own API key). Autopilot does not use a ${p.label} subscription login. Set the variable and run it again.`);
+    }
+  }
+
+  run(prompt: string, opts: { cwd: string; maxTurns: number }): Promise<AgentResult> {
+    return new Promise((resolve) => {
+      const child = spawn(this.p.command, this.p.args(prompt), {
+        cwd: opts.cwd,
+        env: scrubEnv(this.env),
+        shell: process.platform === "win32",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let out = "";
+      let err = "";
+      child.stdout.on("data", (d: Buffer) => (out += d.toString()));
+      child.stderr.on("data", (d: Buffer) => (err += d.toString()));
+      child.on("error", (e) => resolve({ ok: false, text: e.message, error: { kind: "failed", message: `could not start ${this.p.command}: ${e.message}` } }));
+      child.on("close", (code) => resolve(classifyPlainOutput(out, err, code ?? 1)));
+    });
+  }
+}

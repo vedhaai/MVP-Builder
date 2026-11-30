@@ -108,7 +108,7 @@ Every requirement gets scenarios in plain WHEN/THEN form, and every scenario lat
 
 ## Quick start
 
-**You need:** Node.js 20 or higher, git, a GitHub account, and [Claude Code](https://claude.com/claude-code). The generated app needs Node.js 22, [pnpm](https://pnpm.io) and Docker (for the local database).
+**You need:** Node.js 20 or higher, git, a GitHub account, and a coding agent: [Claude Code](https://claude.com/claude-code), Codex, Gemini CLI, Cursor or GitHub Copilot. The generated app needs Node.js 22, [pnpm](https://pnpm.io) and Docker (for the local database).
 
 Install the CLI:
 
@@ -123,14 +123,23 @@ mvpb login github
 mvpb provider-check github --yes
 ```
 
-Create a workspace and open it in Claude Code:
+Create a workspace for your coding agent and open it there:
 
 ```bash
 mkdir my-app && cd my-app
-mvpb init
+mvpb init                    # Claude Code (default)
+mvpb init --agent codex      # or: gemini, cursor, copilot
 ```
 
-Now talk to your agent:
+| Agent | Command style | Files written |
+|-------|---------------|---------------|
+| Claude Code | `/mvpb:start` | `.claude/` (commands, subagents, roles), `CLAUDE.md` |
+| Codex | `$mvpb-start` | `.agents/skills/mvpb-*`, `.agents/mvpb/`, `AGENTS.md` |
+| Gemini CLI | `/mvpb:start` | `.gemini/commands/mvpb/`, `.agents/mvpb/`, `GEMINI.md`, `AGENTS.md` |
+| Cursor | `/mvpb-start` | `.cursor/commands/`, `.agents/mvpb/`, `AGENTS.md` |
+| GitHub Copilot | `/mvpb-start` | `.github/prompts/`, `.github/copilot-instructions.md`, `.agents/mvpb/`, `AGENTS.md` |
+
+Only Claude Code runs the heavy roles in fresh subagents; the others work through the same loop in one session. Now talk to your agent (examples use Claude Code's syntax):
 
 - `/mvpb:start "describe the product you want"` (or `/mvpb:start @requirements.md` to point at a document)
 - `/mvpb:continue` to resume after a break
@@ -139,7 +148,7 @@ Now talk to your agent:
 When the plan and the design are ready, the agent will tell you to run `mvpb approve` in your own terminal. Between the two approvals you answer a few setup questions once (where the repos live, one repo or three, the stack), each with a suggested default. After the design approval, the rest runs on its own.
 
 > [!TIP]
-> Prefer to let it run unattended? `mvpb run --requirement "..."` drives Claude Code headless through the whole build. See [Autopilot](#autopilot).
+> Prefer to let it run unattended? `mvpb run --requirement "..."` drives your agent headless through the whole build (`--agent claude|codex|gemini`). See [Autopilot](#autopilot).
 
 ## How a build runs
 
@@ -190,10 +199,11 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 
 ## Autopilot
 
-`mvpb run` drives Claude Code in headless mode through the whole build, one step at a time, each in a fresh session. It stops at every step that is yours.
+`mvpb run` drives a coding agent in headless mode (`--agent claude`, `codex` or `gemini`; Cursor and Copilot have no headless mode here) through the whole build, one step at a time, each in a fresh session. It stops at every step that is yours.
 
 ```bash
 export ANTHROPIC_API_KEY=...        # your own key from the Anthropic Console
+# --agent codex needs OPENAI_API_KEY; --agent gemini needs GEMINI_API_KEY
 mvpb run --requirement "A team task tracker ..." --accept-setup-defaults
 ```
 
@@ -208,7 +218,7 @@ It stops for the plan approval, then for the design approval; run `mvpb run` aga
 | `--max-turns <n>` | Turns the agent may use for one step (default 60). |
 | `--max-iterations <n>` | Stop after this many steps (default 500). |
 
-It rides out API outages and rate limits, waits for CI, and waits out a usage limit that names its reset time. Autopilot authenticates with your API key only; it does not use a Claude subscription login.
+It rides out API outages and rate limits, waits for CI, and waits out a usage limit that names its reset time. Autopilot authenticates with your API key only; it does not use a subscription login. Codex and Gemini report no cost, so `--max-budget-usd` and `--max-turns` do not apply to them.
 
 ## Commands
 
@@ -216,7 +226,7 @@ Most of the time you only need the slash commands in Claude Code. The CLI comman
 
 | Command | What it does |
 |---------|--------------|
-| `mvpb init [dir]` | Create the workspace and write the Claude Code commands, roles and subagents. Safe to run again after an upgrade. |
+| `mvpb init [dir]` | Create the workspace and write the commands and roles for your agent (`--agent claude|codex|gemini|cursor|copilot`; Claude Code also gets subagents). Safe to run again after an upgrade. |
 | `mvpb login github` / `logout` | Sign in or out; the token is kept in the OS keychain. |
 | `mvpb provider-check github` | Check what the account can do (creates and removes a throwaway private repo and project). |
 | `mvpb next` | Verify the workspace, then say what the next step is. |

@@ -35,8 +35,10 @@ import { applySetup, answersFrom, gatherFacts, SETUP_KEYS } from "./setup.js";
 import { initWorkspace } from "./init.js";
 import { listFilesUnder } from "./files.js";
 import { makeHasher } from "./hash.js";
-import { runAutopilot, type MvpbRunner } from "./autopilot.js";
+import { runAutopilot, type AgentRunner, type MvpbRunner } from "./autopilot.js";
 import { ClaudeHeadless } from "./claudeRunner.js";
+import { AGENT_IDS, agentSpec } from "./agents.js";
+import { PlainHeadless, hasHeadless, headlessIds } from "./headless.js";
 import { findManualChanges, resolveManualChanges, workspaceIssues, type Resolution } from "./workspace.js";
 import { rebuildWorkspace } from "./rebuild.js";
 import { pushBranch } from "./push.js";
@@ -139,13 +141,11 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
 
   program
     .command("init [dir]")
-    .description("Create the workspace (empty folder) and write the Claude Code commands")
-    .action((dir?: string) => {
-      const r = initWorkspace(dir ?? ctx.root);
-      ctx.out(
-        (r.created ? "Workspace created" : "Command files regenerated") +
-          ` in ${r.root}\nOpen this folder in Claude Code, trust it, then run /mvpb:start <prompt or @file>.`,
-      );
+    .description("Create the workspace (empty folder) and write the commands for your coding agent")
+    .option("--agent <name>", `the coding agent to write commands for: ${AGENT_IDS.join(", ")}`, "claude")
+    .action((dir: string | undefined, o: { agent: string }) => {
+      const r = initWorkspace(dir ?? ctx.root, o.agent);
+      ctx.out((r.created ? "Workspace created" : "Command files regenerated") + ` in ${r.root} for ${agentSpec(r.agent).label}\n${r.openHint}`);
     });
 
   program
@@ -883,8 +883,8 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
 
   program
     .command("run")
-    .description("Autopilot: drive Claude Code headless (API key only) through the whole build; stops at every step that is yours")
-    .option("--agent <name>", "the coding agent to drive (only claude)", "claude")
+    .description(`Autopilot: drive a coding agent (${["claude", ...headlessIds].join(", ")}) headless, API key only, through the whole build; stops at every step that is yours`)
+    .option("--agent <name>", "the coding agent to drive: claude, codex or gemini", "claude")
     .option("--requirement <text|@file>", "the product requirement, for the first step")
     .option("--accept-setup-defaults", "accept every default in the setup questions")
     .option("--max-budget-usd <n>", "stop when the agent has spent this much")
@@ -892,8 +892,22 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
     .option("--max-iterations <n>", "stop after this many steps", "500")
     .option("--max-turns <n>", "turns the agent may use for one step", "60")
     .action(async (o: { agent: string; requirement?: string; acceptSetupDefaults?: boolean; maxBudgetUsd?: string; maxUsageWaitHours: string; maxIterations: string; maxTurns: string }) => {
-      if (o.agent !== "claude") throw new Error("Autopilot supports --agent claude only.");
-      ClaudeHeadless.requireApiKey();
+      if (o.agent !== "claude" && !hasHeadless(o.agent)) {
+        const known = (AGENT_IDS as readonly string[]).includes(o.agent);
+        throw new Error(
+          `Autopilot supports --agent ${["claude", ...headlessIds].join(", ")}. ` +
+            (known ? `${agentSpec(o.agent).label} has no headless mode here: use ${agentSpec(o.agent).command("start")} in the app.` : `Unknown agent "${o.agent}".`),
+        );
+      }
+      const spec = agentSpec(o.agent);
+      let runner: AgentRunner;
+      if (hasHeadless(o.agent)) {
+        PlainHeadless.requireApiKey(o.agent);
+        runner = new PlainHeadless(o.agent);
+      } else {
+        ClaudeHeadless.requireApiKey();
+        runner = new ClaudeHeadless();
+      }
       const run: MvpbRunner = async (args) => {
         const lines: string[] = [];
         const saved = process.exitCode;
@@ -911,7 +925,9 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
       const r = await runAutopilot({
         root: ctx.root,
         mvpb: run,
-        agent: new ClaudeHeadless(),
+        agent: runner,
+        rolesDir: spec.rolesDir,
+        subagents: spec.subagents,
         ...(o.requirement ? { requirement: o.requirement } : {}),
         ...(o.acceptSetupDefaults ? { acceptSetupDefaults: true } : {}),
         ...(o.maxBudgetUsd ? { maxBudgetUsd: Number(o.maxBudgetUsd) } : {}),

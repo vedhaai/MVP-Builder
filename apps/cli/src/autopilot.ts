@@ -42,6 +42,10 @@ export interface AutopilotOptions {
   root: string;
   mvpb: MvpbRunner;
   agent: AgentRunner;
+  /** Where the role files are (default: the Claude Code location). */
+  rolesDir?: string;
+  /** Whether the agent has project subagents (default true). */
+  subagents?: boolean;
   /** The product requirement (text, or @path) for the first step. */
   requirement?: string;
   /** Accept the default for every setup question (the user chose this by passing the flag). */
@@ -94,16 +98,16 @@ export function parseNext(text: string): Next | undefined {
   }
 }
 
-export function agentPrompt(n: Next, requirement: string | undefined): string {
+export function agentPrompt(n: Next, requirement: string | undefined, rolesDir = ".claude/skills/mvpb", subagents = true): string {
   const subject = n.storyId ? `story ${n.storyId}` : `step "${n.step}"`;
   const done = n.storyId ? `mvpb done ${n.storyId}` : n.step === "wave-review" ? `mvpb done wave-review --wave ${n.wave}` : `mvpb done ${n.step}`;
   const lines = [
     "You are running unattended inside MVP Builder's autopilot. Nobody can answer questions: make sensible assumptions and write them into the artifact you produce (for the product spec, its assumptions list). Never ask the user anything.",
     `The workspace is the current folder. The CLI says the next step is ${subject}, role ${n.role}${n.wave !== undefined ? `, wave ${n.wave}` : ""}.`,
-    `Read .claude/skills/mvpb/roles/${n.role}.md and follow it with the common rules. Do ONLY this step. ${n.outputs?.length ? `Write exactly these output files: ${n.outputs.join(", ")}.` : ""} Then run \`${done}\` (run \`mvpb next --json\` first if you need the details). If it reports errors, fix them and run it again. Then stop.`,
+    `Read ${rolesDir}/roles/${n.role}.md and follow it with the common rules. Do ONLY this step. ${n.outputs?.length ? `Write exactly these output files: ${n.outputs.join(", ")}.` : ""} Then run \`${done}\` (run \`mvpb next --json\` first if you need the details). If it reports errors, fix them and run it again. Then stop.`,
     "Never push, merge or touch credentials; the CLI does all of that.",
   ];
-  if (n.role === "reviewer") lines.push("Do not review in this session: delegate to the mvpb-reviewer subagent, then save its JSON where the CLI expects it.");
+  if (n.role === "reviewer" && subagents) lines.push("Do not review in this session: delegate to the mvpb-reviewer subagent, then save its JSON where the CLI expects it.");
   if (n.step === "intake" && requirement) {
     lines.push(requirement.startsWith("@") ? `The requirement is in the file ${requirement.slice(1)}: read it and save it verbatim as requirement.md.` : `The requirement is: ${requirement}`);
   }
@@ -199,7 +203,7 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
     let outage = 0;
     let failures = 0;
     for (;;) {
-      const r = await o.agent.run(agentPrompt(n, o.requirement), { cwd: o.root, maxTurns: o.maxTurns ?? 60 });
+      const r = await o.agent.run(agentPrompt(n, o.requirement, o.rolesDir, o.subagents), { cwd: o.root, maxTurns: o.maxTurns ?? 60 });
       spent += r.costUsd ?? 0;
       if (o.maxBudgetUsd !== undefined && spent > o.maxBudgetUsd) {
         return stopped(`The budget of $${o.maxBudgetUsd} is used up ($${spent.toFixed(2)} spent). Raise it with --max-budget-usd and run mvpb run again.`);

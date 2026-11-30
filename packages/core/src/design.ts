@@ -85,7 +85,12 @@ export interface DesignCheck {
   covered: string[];
 }
 
-export function checkDesign(spec: ProductSpec, io: DesignIO, base: string): DesignCheck {
+export interface DesignOptions {
+  /** A static website has no API: openapi.yaml is a stub with no endpoints. */
+  staticSite?: boolean;
+}
+
+export function checkDesign(spec: ProductSpec, io: DesignIO, base: string, opts: DesignOptions = {}): DesignCheck {
   const errors: string[] = [];
   const need = (p: string) => {
     const t = io.read(`${base}/${p}`);
@@ -130,7 +135,9 @@ export function checkDesign(spec: ProductSpec, io: DesignIO, base: string): Desi
   if (api !== undefined) {
     if (!/^openapi:\s*["']?3\.\d/m.test(api)) errors.push('openapi.yaml must start with an "openapi: 3.x" version line');
     const paths = api.match(/^paths:\s*$/m);
-    if (!paths) errors.push('openapi.yaml has no "paths:" section');
+    if (opts.staticSite) {
+      if (!/^paths:/m.test(api)) errors.push('openapi.yaml needs a "paths:" line (use "paths: {}" for a static site)');
+    } else if (!paths) errors.push('openapi.yaml has no "paths:" section');
     else if (!/^\s{2}["']?\/[^\s]*["']?:\s*$/m.test(api.slice(paths.index!))) errors.push("openapi.yaml declares no endpoints under paths");
   }
 

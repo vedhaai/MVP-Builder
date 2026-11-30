@@ -4,7 +4,30 @@
  * what is offered, and what the default is.
  */
 
-export const STACKS = [{ id: "react-node-postgres", label: "React + Node API + Postgres" }] as const;
+export const STACKS = [
+  { id: "react-node-postgres", label: "Full-stack app: React + Node API + Postgres" },
+  { id: "react-static", label: "Static website: React pages, no backend or database" },
+] as const;
+
+export const STATIC_STACK = "react-static";
+
+/**
+ * Guess the stack from the user's own words. Only a clear ask for a static site, landing page or
+ * similar brochure-style site picks the static stack; anything that needs accounts, stored data
+ * or an API (or that never mentions a website) stays on the full-stack default.
+ */
+export function detectStack(requirement: string): string {
+  const t = requirement.toLowerCase();
+  const staticAsk =
+    /\bstatic\s+(web\s*site|web\s*page|site|page|html)/.test(t) ||
+    /\b(landing\s+page|brochure\s+site|portfolio\s+(web\s*)?site|marketing\s+(web\s*)?site|one[- ]page\s+(web\s*)?site|single[- ]page\s+(web\s*)?site)\b/.test(t) ||
+    /\b(no|without)\s+(a\s+)?(backend|back-end|server|database|api)\b/.test(t);
+  const dynamicAsk =
+    /\b(log\s?in|sign\s?(in|up)|accounts?|authentication|database|dashboard|admin|checkout|payments?|real[- ]time|crud)\b/.test(t) &&
+    !/\b(no|without)\s+(a\s+)?(backend|back-end|server|database|api)\b/.test(t) &&
+    !/\bstatic\s+(web\s*site|web\s*page|site|page|html)/.test(t);
+  return staticAsk && !dynamicAsk ? STATIC_STACK : STACKS[0].id;
+}
 
 export type SetupKey = "platform" | "name" | "owner" | "repoMode" | "layout" | "existingRepos" | "stack" | "board";
 export type SetupAnswers = Partial<Record<SetupKey, string>>;
@@ -19,6 +42,8 @@ export interface OwnerFact {
 
 export interface SetupFacts {
   productName: string;
+  /** Stack suggested by the requirement text (see detectStack); the user can still choose. */
+  suggestedStack?: string;
   signedIn: boolean;
   owners: OwnerFact[];
 }
@@ -166,13 +191,21 @@ export function nextSetup(a: SetupAnswers, f: SetupFacts): NextSetup {
     };
   }
   if (!a.stack) {
+    const suggested = STACKS.find((s) => s.id === f.suggestedStack)?.id ?? STACKS[0].id;
+    const separate = a.layout === "separate";
+    // a static website has no API, so it always lives in one repo
+    const staticOnly = "A static website has no API, so it lives in one repo: choose the monorepo layout to build one";
     return {
       kind: "question",
       question: {
         key: "stack",
-        prompt: "Tech stack",
-        default: STACKS[0].id,
-        options: STACKS.map((s) => ({ value: s.id, label: s.label })),
+        prompt: "What are you building?",
+        default: separate && suggested === STATIC_STACK ? STACKS[0].id : suggested,
+        options: STACKS.map((o) => ({
+          value: o.id,
+          label: o.label,
+          ...(separate && o.id === STATIC_STACK ? { disabledReason: staticOnly } : {}),
+        })),
       },
     };
   }

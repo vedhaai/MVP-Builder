@@ -106,6 +106,17 @@ describe("design check", () => {
     expect(check({ "openapi.yaml": "openapi: 3.0.3\npaths:\n" }).errors.join()).toContain("no endpoints");
   });
 
+  test("a static website's openapi.yaml may be a stub with no endpoints, but must still be a valid stub", () => {
+    const stub = "openapi: 3.0.3\ninfo:\n  title: Static site, no API\npaths: {}\n";
+    const staticCheck = (over: Record<string, string | undefined>) => checkDesign(spec, ioFor(files(over)), "base", { staticSite: true });
+    expect(staticCheck({ "openapi.yaml": stub }).errors).toEqual([]);
+    // the same stub is refused for a full-stack app, which must declare its endpoints
+    expect(check({ "openapi.yaml": stub }).errors.join()).toContain('no "paths:"');
+    expect(staticCheck({ "openapi.yaml": "swagger: '2.0'\npaths: {}\n" }).errors.join()).toContain("openapi: 3.x");
+    expect(staticCheck({ "openapi.yaml": "openapi: 3.0.3\ninfo: {}\n" }).errors.join()).toContain("paths: {}");
+    expect(staticCheck({ "openapi.yaml": undefined }).errors).toContain("openapi.yaml is missing");
+  });
+
   test("every product requirement needs a scenario; unknown requirement IDs are rejected", () => {
     const onlyR1 = GOOD_SPEC.split("### Requirement R2")[0]!;
     const c = check({ "specs/tasks.md": onlyR1 });

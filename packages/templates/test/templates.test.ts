@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { localRunGuide, renderTemplate, safeTitle, type Layout, type RenderedFile } from "../src/index.js";
+import { finishMessage, localRunGuide, renderTemplate, safeTitle, type Layout, type RenderedFile } from "../src/index.js";
 
 const opts = (layout: Layout) => ({ stack: "react-node-postgres", layout, name: "shop", title: "Team Shop", owner: "alice" });
 const paths = (files: RenderedFile[] = []) => files.map((f) => f.path);
@@ -196,5 +196,70 @@ describe("local run guide", () => {
 
   test("rejects an unknown stack", () => {
     expect(() => localRunGuide({ stack: "rails", layout: "monorepo", title: "x", dirs: {} })).toThrow(/Unknown stack/);
+  });
+});
+
+describe("static website stack", () => {
+  const site = { stack: "react-static", layout: "monorepo" as Layout, name: "bakery", title: "Rosa Bakery", owner: "alice" };
+  const out = renderTemplate(site);
+  const main = out.main!;
+  const web = () => renderTemplate(opts("separate")).web;
+
+  test("renders one repo with the site, its checks and CI, and no API, database or sign-in", () => {
+    expect(Object.keys(out)).toEqual(["main"]);
+    for (const p of [
+      "package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "mvpb.json", "README.md", ".gitignore", ".github/workflows/ci.yml",
+      "index.html", "vite.config.ts", "playwright.config.ts", "src/App.tsx", "src/pages/Home.tsx", "src/content/site.ts",
+      "src/content/site.test.ts", "src/styles/tokens.css", "src/styles/site.css", "e2e/site.spec.ts",
+    ]) {
+      expect(paths(main), p).toContain(p);
+    }
+    for (const p of paths(main)) {
+      expect(p, p).not.toMatch(/^apps\/|migrations|docker|Dockerfile|preview|infra\/|nginx|Login|Register|Dashboard|lib\/api|auth\.spec/);
+    }
+  });
+
+  test("nothing in the site talks to an API or needs a database", () => {
+    const all = main.filter((f) => !f.path.endsWith(".yaml")).map((f) => f.content).join("\n");
+    expect(all).not.toContain("/api");
+    expect(all).not.toMatch(/DATABASE_URL|postgres|credentials: "include"/i);
+    expect(find(main, "vite.config.ts")!.content).not.toContain("proxy");
+    expect(find(main, "src/App.tsx")!.content).not.toMatch(/Login|Register|Dashboard/);
+  });
+
+  test("mvpb.json measures lint, typecheck, unit and e2e with report paths, and needs no services", () => {
+    const cfg = JSON.parse(find(main, "mvpb.json")!.content);
+    expect(cfg).toMatchObject({ version: 1, install: expect.any(String), lint: expect.any(String), typecheck: expect.any(String) });
+    expect(cfg.services).toBeUndefined();
+    expect(cfg.migrate).toBeUndefined();
+    expect(cfg.env).toBeUndefined();
+    expect(cfg.unit.reports[0].path).toBe(".mvpb-results/unit.json");
+    expect(cfg.e2e.reports[0].format).toBe("playwright-json");
+    expect(find(main, ".github/workflows/ci.yml")!.content).not.toContain("postgres");
+  });
+
+  test("uses the same dependencies as the web app, so the shared lockfile fits", () => {
+    const stat = JSON.parse(find(main, "package.json")!.content);
+    const sep = JSON.parse(find(web(), "package.json")!.content);
+    expect(stat.dependencies).toEqual(sep.dependencies);
+    expect(stat.devDependencies).toEqual(sep.devDependencies);
+    expect(stat.name).toBe("bakery");
+    expect(find(main, "pnpm-lock.yaml")!.content).toBe(find(web(), "pnpm-lock.yaml")!.content);
+  });
+
+  test("the title is filled in and the site is a single repo only", () => {
+    expect(find(main, "index.html")!.content).toContain("<title>Rosa Bakery</title>");
+    expect(find(main, "src/content/site.ts")!.content).toContain('name: "Rosa Bakery"');
+    for (const f of main) expect(f.content, f.path).not.toMatch(/\{\{(name|title|owner)\}\}/);
+    expect(() => renderTemplate({ ...site, layout: "separate" })).toThrow(/single repo/);
+  });
+
+  test("run guide and finish message tell the user to build and publish dist/, with no database steps", () => {
+    const g = localRunGuide({ stack: "react-static", layout: "monorepo", title: "Rosa Bakery", dirs: { main: "bakery" } });
+    for (const needle of ["# Run Rosa Bakery locally", "cd bakery", "pnpm dev", "pnpm build", "dist/", "pnpm e2e"]) expect(g).toContain(needle);
+    expect(g).not.toMatch(/docker|DATABASE_URL|db:migrate/);
+    const m = finishMessage({ stack: "react-static", layout: "monorepo", title: "Rosa Bakery", dirs: { main: "bakery" } });
+    expect(m).toContain("pnpm dev");
+    expect(m).not.toMatch(/docker|db:migrate|create an account/);
   });
 });

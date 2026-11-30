@@ -175,6 +175,16 @@ describe("preview preconditions", () => {
     expect(w.arm.calls).toEqual([]);
   });
 
+  test("a static website has no preview deploy and is pointed at static hosting, creating nothing", async () => {
+    await reachHandover(w);
+    const s = state(w);
+    saveState(w.root, { ...s, setup: { ...s.setup, stack: "react-static" } });
+    await w.run("preview", "setup");
+    expect(process.exitCode).toBe(1);
+    expect(w.last()).toContain("static host");
+    expect(w.arm.calls).toEqual([]);
+  });
+
   test("signing in to Azure needs the app registration, and says how to get it", async () => {
     await reachHandover(w);
     const { arm: _arm, ...withoutArm } = w.services();

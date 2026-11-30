@@ -237,6 +237,44 @@ describe("setup", () => {
     expect(provider.protectedRepos.get("alice/shop-api")).toEqual(["checks"]);
   });
 
+  test("a requirement for a static website suggests the static stack, and setup scaffolds a site with no API", async () => {
+    put(root, `${DRAFT}/requirement.md`, "Build a static website for my bakery.");
+    await run("setup", "next", "--json");
+    await run("setup", "answer", "platform", "github");
+    await run("setup", "answer", "name", "bakery");
+    await run("setup", "answer", "owner", "alice");
+    await run("setup", "answer", "repoMode", "create-new");
+    await run("setup", "answer", "layout", "monorepo");
+    lines = [];
+    await run("setup", "next", "--json");
+    const q = JSON.parse(all()) as { question: { key: string; default: string } };
+    expect(q.question).toMatchObject({ key: "stack", default: "react-static" });
+
+    await run("setup", "defaults");
+    await run("setup", "apply");
+    expect(loadState(root).setup["stack"]).toBe("react-static");
+    expect(existsSync(join(root, "bakery/src/pages/Home.tsx"))).toBe(true);
+    expect(existsSync(join(root, "bakery/apps"))).toBe(false);
+    expect(existsSync(join(root, "bakery/docker-compose.yml"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(root, "bakery/mvpb.json"), "utf8")).services).toBeUndefined();
+    expect(provider.protectedRepos.get("alice/bakery")).toEqual(["checks"]);
+  });
+
+  test("static website with separate repos is refused", async () => {
+    put(root, `${DRAFT}/requirement.md`, "Build a static website for my bakery.");
+    for (const [k, v] of [["platform", "github"], ["name", "bakery"], ["owner", "alice"], ["repoMode", "create-new"], ["layout", "separate"]] as const) {
+      await run("setup", "answer", k, v);
+    }
+    lines = [];
+    process.exitCode = undefined;
+    await run("setup", "answer", "stack", "react-static");
+    expect(all()).toContain("lives in one repo");
+    expect(process.exitCode).toBeDefined();
+    process.exitCode = undefined;
+    await run("setup", "defaults");
+    expect(loadState(root).setup["stack"]).toBe("react-node-postgres");
+  });
+
   test("when the plan cannot protect main, setup says so loudly and records it", async () => {
     provider = new FakeProvider({ protectionUnavailableForPrivate: true });
     await run("setup", "defaults");

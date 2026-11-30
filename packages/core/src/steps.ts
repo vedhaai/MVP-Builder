@@ -1,5 +1,6 @@
 import { checkDesign, type DesignIO } from "./design.js";
 import { parseReview } from "./review.js";
+import { STATIC_STACK } from "./setup.js";
 import type { State, StepName } from "./schemas.js";
 import { parsePlan, parseSpec } from "./spec.js";
 import { parseStories } from "./stories.js";
@@ -100,9 +101,9 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
     role: "designer",
     description: "Write architecture, data model, API contract, page map and specs/*.md with WHEN/THEN scenarios.",
     outputs: (b) => DESIGN_FILES.map((f) => `${b}/${f}`),
-    validate: (io, b) => {
+    validate: (io, b, state) => {
       const spec = specOf(io, b);
-      return spec ? checkDesign(spec, io, b).errors : ["product-spec.json is invalid"];
+      return spec ? checkDesign(spec, io, b, { staticSite: state.setup["stack"] === STATIC_STACK }).errors : ["product-spec.json is invalid"];
     },
   },
   "plan-review": {

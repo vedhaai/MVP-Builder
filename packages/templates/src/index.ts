@@ -24,13 +24,31 @@ export interface RenderedFile {
 
 export type RenderedRepos = Partial<Record<RepoRole, RenderedFile[]>>;
 
-export const STACK_IDS = ["react-node-postgres"] as const;
+export const STACK_IDS = ["react-node-postgres", "react-static"] as const;
+
+/** The static website stack: one repo, a React (Vite) site, no API and no database. */
+export const isStaticStack = (stack: string): boolean => stack === "react-static";
+
+/** Both stacks share one template folder; the static one is the web app plus its own overlay. */
+const TEMPLATE_DIR = "react-node-postgres";
+
+/** Web app files the static site does not use: sign-in pages, the API client and their tests. */
+const STATIC_EXCLUDE = new Set([
+  "src/pages/Login.tsx",
+  "src/pages/Register.tsx",
+  "src/pages/Dashboard.tsx",
+  "src/lib/api.ts",
+  "src/lib/validate.ts",
+  "src/lib/validate.test.ts",
+  "e2e/auth.spec.ts",
+]);
 
 const here = dirname(fileURLToPath(import.meta.url));
 // In the repo the stacks sit next to src/dist; in the published bundle they sit in ./templates.
 const filesDir = (stack: string) => {
-  const bundled = join(here, "templates", stack, "files");
-  return existsSync(bundled) ? bundled : join(here, "..", stack, "files");
+  const dir = stack === "react-static" ? TEMPLATE_DIR : stack;
+  const bundled = join(here, "templates", dir, "files");
+  return existsSync(bundled) ? bundled : join(here, "..", dir, "files");
 };
 
 /** npm drops .gitignore from packages, so it ships as gitignore.template. */
@@ -59,9 +77,17 @@ function fill(text: string, opts: RenderOptions): string {
 }
 
 /** Collect files from `source` into `target`, mapped under `into`. Later layers override earlier ones. */
-function layer(target: Map<string, string>, stack: string, source: string, into: string, opts: RenderOptions): void {
+function layer(
+  target: Map<string, string>,
+  stack: string,
+  source: string,
+  into: string,
+  opts: RenderOptions,
+  exclude?: ReadonlySet<string>,
+): void {
   const root = join(filesDir(stack), source);
   for (const rel of walk(root)) {
+    if (exclude?.has(rel)) continue;
     const parts = rel.split("/");
     const file = parts.pop()!;
     const out = [...(into ? [into] : []), ...parts, RENAMES[file] ?? file].join("/");
@@ -81,6 +107,16 @@ const toFiles = (m: Map<string, string>): RenderedFile[] =>
 export function renderTemplate(opts: RenderOptions): RenderedRepos {
   if (!(STACK_IDS as readonly string[]).includes(opts.stack)) throw new Error(`Unknown stack ${opts.stack}`);
   const s = opts.stack;
+  if (isStaticStack(s)) {
+    if (opts.layout !== "monorepo") throw new Error("A static website is a single repo; use the monorepo layout.");
+    const site = new Map<string, string>();
+    layer(site, s, "web", "", opts, STATIC_EXCLUDE);
+    layer(site, s, "static", "", opts);
+    // same dependencies as the web app, so its lockfile fits
+    const lock = lockfile(s, "web");
+    if (lock) site.set("pnpm-lock.yaml", lock);
+    return { main: toFiles(site) };
+  }
   if (opts.layout === "monorepo") {
     const main = new Map<string, string>();
     layer(main, s, "monorepo", "", opts);
@@ -124,6 +160,22 @@ export interface RunGuideOptions {
 export function finishMessage(o: RunGuideOptions & { repos?: string[]; report?: string }): string {
   if (!(STACK_IDS as readonly string[]).includes(o.stack)) throw new Error(`Unknown stack ${o.stack}`);
   const db = "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app";
+  if (isStaticStack(o.stack)) {
+    return [
+      "The project is done.",
+      `${o.title} is built, tested and merged.${o.repos?.length ? ` Repositories: ${o.repos.join(", ")}.` : ""}`,
+      "",
+      "You can start the site now and check it yourself:",
+      `  cd ${o.dirs.main ?? "app"}`,
+      "  pnpm install",
+      "  pnpm dev      # the site on http://localhost:3000",
+      "",
+      "Then open http://localhost:3000 and click through the pages.",
+      `The full run guide, test results and decisions are in ${o.report ?? "the handover report"}.`,
+      "",
+      "Thank you from MVP Builder.",
+    ].join("\n");
+  }
   const steps =
     o.layout === "monorepo"
       ? [
@@ -159,6 +211,42 @@ export function finishMessage(o: RunGuideOptions & { repos?: string[]; report?: 
 /** How to run the finished product on a laptop. Specific to the stack, so it lives with the template. */
 export function localRunGuide(o: RunGuideOptions): string {
   if (!(STACK_IDS as readonly string[]).includes(o.stack)) throw new Error(`Unknown stack ${o.stack}`);
+  if (isStaticStack(o.stack)) {
+    return [
+      `# Run ${o.title} locally`,
+      "",
+      "## What you need",
+      "",
+      "- Node.js 22 or newer, and pnpm (`corepack enable` turns it on)",
+      "- Git",
+      "",
+      "## Start it",
+      "",
+      "```",
+      `cd ${o.dirs.main ?? "app"}`,
+      "pnpm install",
+      "pnpm dev        # http://localhost:3000",
+      "```",
+      "",
+      "## Build and publish",
+      "",
+      "```",
+      "pnpm build      # writes the site to dist/",
+      "pnpm start      # serves dist/ at http://localhost:3000 to check it",
+      "```",
+      "",
+      "`dist/` is plain HTML, CSS and JavaScript. Upload it to any static host (GitHub Pages, Azure Static Web Apps, Netlify, an S3 bucket) and set the host to answer unknown paths with `index.html`, because the site uses client-side routing.",
+      "",
+      "## Check it",
+      "",
+      "```",
+      "pnpm lint && pnpm typecheck && pnpm test",
+      "pnpm build && pnpm e2e        # Playwright against the built site, with accessibility checks",
+      "```",
+      "",
+      "There is no server, database or sign-in, so there are no settings to configure.",
+    ].join("\n");
+  }
   const prereq = [
     "## What you need",
     "",

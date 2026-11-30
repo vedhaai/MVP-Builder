@@ -3,7 +3,7 @@
  * Proves the stack template works: renders each layout into a temp folder, installs from the
  * shipped lockfile, and runs lint, typecheck, unit tests, build, migrations and Playwright.
  *
- *   node scripts/verify-templates.mjs [monorepo|separate|all]
+ *   node scripts/verify-templates.mjs [monorepo|separate|static|all]
  *
  * Needs a Postgres reachable at DATABASE_URL (default postgres://postgres:postgres@localhost:5432/app_test)
  * and a built @mvpb/templates (pnpm build). Regenerate the lockfiles in
@@ -79,5 +79,15 @@ if (which === "all" || which === "separate") {
   }
 }
 
-console.log(failed ? `\n${failed} step(s) failed` : "\nAll template checks passed");
+if (which === "all" || which === "static") {
+  const repos = renderTemplate({ stack: "react-static", layout: "monorepo", name: "site", title: "Team Site", owner: "alice" });
+  const dir = join(work, "site");
+  write(dir, repos.main);
+  if (common(dir, "static site")) {
+    step(dir, "static site: install browser", "pnpm exec playwright install chromium");
+    step(dir, "static site: build + e2e", "pnpm build && pnpm e2e");
+  }
+}
+
+console.log(failed ?`\n${failed} step(s) failed` : "\nAll template checks passed");
 process.exit(failed ? 1 : 0);

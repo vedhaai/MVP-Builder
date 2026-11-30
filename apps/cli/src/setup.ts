@@ -3,7 +3,9 @@ import { join } from "node:path";
 import {
   ActionLog,
   DRAFT_DIR,
+  STACKS,
   actionKey,
+  detectStack,
   openspecDirFor,
   parseExistingRepos,
   parseSpec,
@@ -35,6 +37,12 @@ export function answersFrom(setup: Record<string, unknown>): SetupAnswers {
   return out;
 }
 
+/** The stack the user's own words point to (see detectStack); the user can still pick another. */
+export function suggestedStackFrom(root: string, base: string): string {
+  const p = join(root, base, "requirement.md");
+  return existsSync(p) ? detectStack(readFileSync(p, "utf8")) : STACKS[0].id;
+}
+
 export function productNameFrom(root: string, base: string): string {
   const p = join(root, base, "product-spec.json");
   if (!existsSync(p)) return "my-mvp";
@@ -49,15 +57,16 @@ export async function gatherFacts(
   providerFor: (token: string) => Provider,
 ): Promise<{ facts: SetupFacts; provider?: Provider }> {
   const productName = productNameFrom(root, base);
+  const suggestedStack = suggestedStackFrom(root, base);
   const token = await store.get("github");
-  if (!token) return { facts: { productName, signedIn: false, owners: [] } };
+  if (!token) return { facts: { productName, suggestedStack, signedIn: false, owners: [] } };
   const provider = providerFor(token);
   const owners: OwnerFact[] = [];
   for (const o of await provider.listOwners()) {
     const [repo, board] = await Promise.all([provider.canCreateRepo(o.login), provider.canCreateBoard(o.login)]);
     owners.push({ login: o.login, type: o.type, canCreateRepo: repo.ok, canCreateBoard: board.ok });
   }
-  return { facts: { productName, signedIn: true, owners }, provider };
+  return { facts: { productName, suggestedStack, signedIn: true, owners }, provider };
 }
 
 export interface ApplyResult {

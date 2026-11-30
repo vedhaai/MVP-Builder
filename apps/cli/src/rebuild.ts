@@ -218,7 +218,8 @@ export async function rebuildWorkspace(d: {
     owner,
     repoMode: "create-new",
     layout,
-    stack: "react-node-postgres",
+    // a single repo with no apps/api (and no migrations) is the static website stack
+    stack: !separate && !existsSync(join(d.root, found[0]!.dir, "apps", "api")) ? "react-static" : "react-node-postgres",
     board: boardRef ? "yes" : "no",
     openspecDir,
     repos: repoMap,

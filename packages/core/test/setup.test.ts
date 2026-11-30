@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  detectStack,
   nextSetup,
   openspecDirFor,
   parseExistingRepos,
@@ -93,6 +94,56 @@ describe("setup questions", () => {
     expect(validateSetupAnswer("name", "good-name", { platform: "github" }, f)).toBeUndefined();
     expect(validateSetupAnswer("owner", "nobody", { platform: "github", name: "x" }, f)).toMatch(/Choose one of/);
     expect(validateSetupAnswer("layout", "monorepo", { platform: "github" }, f)).toMatch(/Not asking layout yet/);
+  });
+});
+
+describe("stacks", () => {
+  test("a clear ask for a static website or landing page picks the static stack", () => {
+    for (const text of [
+      "Build me a static website for my bakery",
+      "I need a landing page for our new app",
+      "A portfolio website, no backend needed",
+      "Create a one-page site with a contact link",
+    ]) {
+      expect(detectStack(text), text).toBe("react-static");
+    }
+  });
+
+  test("anything needing accounts, data or an API stays full-stack", () => {
+    for (const text of [
+      "A team task tracker where users sign in and manage tasks",
+      "An online shop with checkout and an admin dashboard",
+      "A landing page with user accounts and a database of leads",
+      "Build an app",
+    ]) {
+      expect(detectStack(text), text).toBe("react-node-postgres");
+    }
+  });
+
+  test("the question suggests the detected stack and still offers both", () => {
+    const f = facts({ suggestedStack: "react-static" });
+    const n = nextSetup({ platform: "github", name: "x", owner: "alice", repoMode: "create-new", layout: "monorepo" }, f);
+    if (n.kind !== "question") throw new Error("expected a question");
+    expect(n.question.key).toBe("stack");
+    expect(n.question.default).toBe("react-static");
+    expect(n.question.options!.map((o) => o.value)).toEqual(["react-node-postgres", "react-static"]);
+    expect(acceptDefaults(f).stack).toBe("react-static");
+  });
+
+  test("a static website is one repo: with separate repos it cannot be chosen and the default falls back", () => {
+    const base: SetupAnswers = { platform: "github", name: "x", owner: "alice", repoMode: "create-new" };
+    const f = facts({ suggestedStack: "react-static" });
+    expect(validateSetupAnswer("stack", "react-static", { ...base, layout: "separate" }, f)).toMatch(/one repo/);
+    expect(validateSetupAnswer("stack", "react-node-postgres", { ...base, layout: "separate" }, f)).toBeUndefined();
+    expect(validateSetupAnswer("stack", "react-static", { ...base, layout: "monorepo" }, f)).toBeUndefined();
+    const a = acceptDefaults(f, { ...base, layout: "separate" });
+    expect(a.stack).toBe("react-node-postgres");
+  });
+
+  test("an unknown suggested stack falls back to the default", () => {
+    const n = nextSetup({ platform: "github", name: "x", owner: "alice", repoMode: "create-new", layout: "monorepo" }, facts({ suggestedStack: "rails" }));
+    if (n.kind !== "question") throw new Error("expected a question");
+    expect(n.question.default).toBe("react-node-postgres");
   });
 });
 

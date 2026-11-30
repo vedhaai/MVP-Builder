@@ -131,6 +131,10 @@ export type SetupOutcome = "created" | "declined" | "no-terminal" | "needs-admin
 export async function setupPreview(d: PreviewDeps, opts: { subscriptionId?: string; location: string }): Promise<SetupOutcome> {
   const state = d.engine.state;
   const layout = String(state.setup["layout"]);
+  if (state.setup["stack"] === "react-static") {
+    d.out("The preview deploy is for full-stack apps (it creates a database and two containers). A static website needs none of that: upload the dist/ folder from `pnpm build` to any static host, as the run guide in the handover explains.");
+    return "unsupported";
+  }
   if (layout !== "monorepo") {
     d.out("The preview deploy supports the monorepo layout for now. Use the local run guide in the handover for a separate-repos build.");
     return "unsupported";

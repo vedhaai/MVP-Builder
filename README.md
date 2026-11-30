@@ -43,7 +43,7 @@ You:  /mvpb:start "A team task tracker where managers assign tasks and members u
 
 You:  mvpb approve                    # in your own terminal: the plan is yours to approve
 
-      setup     a few questions (each with a default), then your repos, board and a React + Fastify + Postgres app
+      setup     a few questions (each with a default), then your repos, board and either a full-stack app (React + Fastify + Postgres) or a static React website
       design    architecture, data model, API contract, page map, design system, test scenarios
 
 You:  mvpb approve                    # the design, after a fresh reviewer has judged it
@@ -152,7 +152,7 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 | 1 | Intake | Agent | Reads your requirement, asks only what is missing, saves it verbatim, writes the product spec. |
 | 2 | Plan | Agent | Features, epics and phases; every requirement must be covered. |
 | 3 | Approve | **You** | `mvpb approve` in your own terminal. |
-| 4 | Setup | CLI | Platform, repos, layout (one repo or three) and stack; creates everything from the template. |
+| 4 | Setup | CLI | Platform, repos, layout (one repo or three) and stack (full-stack app, or a static React website when you ask for one); creates everything from the template. |
 | 5 | Design | Agent | Architecture, data model, OpenAPI contract, page map, design system, WHEN/THEN specs. |
 | 6 | Plan review | Reviewer | A fresh-context review against your original words, including design quality. |
 | 7 | Approve | **You** | You read the findings and approve the design. |

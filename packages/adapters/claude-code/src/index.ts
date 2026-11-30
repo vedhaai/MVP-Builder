@@ -16,7 +16,7 @@ export const PLUGIN_DIR = ".claude/skills/mvpb";
 
 const LOOP = `Core loop. You are the orchestrator: keep this session small by doing the heavy work in fresh subagents, and carry on by yourself until something is genuinely the user's.
 1. Run \`mvpb next --json\`. If it reports \`verify-failed\`, show the issues and stop.
-2. Read the role file named in the result: ${PLUGIN_DIR}/roles/<role>.md and do the step as that role. Write exactly the output files listed. Heavy roles run in a fresh subagent (clean context), never in this session:
+2. For a step you do yourself (interviewer, CLI steps), read the role file named in the result: ${PLUGIN_DIR}/roles/<role>.md (or roles/cli.md) and write exactly the output files listed. Do NOT read the role file of a subagent role: the subagent already carries it, and reading it here only spends tokens. Heavy roles run in a fresh subagent (clean context), never in this session:
    - \`reviewer\` -> the \`mvpb-reviewer\` subagent. Tell it the checkpoint and which files to read (the original requirement.md first). It returns the review JSON; you save it to the output file unchanged.
    - \`coder\` (a story) -> the \`mvpb-coder\` subagent, naming the story ID. It builds that one story, commits and runs \`mvpb done <story-id>\`.
    - \`designer\` -> \`mvpb-designer\`; \`story-planner\` -> \`mvpb-story-planner\`; \`tester\` -> \`mvpb-tester\`. Name the step and the output folder from \`mvpb next --json\`.

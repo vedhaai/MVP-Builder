@@ -40,7 +40,10 @@ export interface FileChange {
 }
 
 export const isTestFile = (p: string): boolean =>
-  /\.(test|spec)\.[cm]?[jt]sx?$/.test(p) || /(^|\/)(__tests__|tests?|e2e)\/[^/]+\.[cm]?[jt]sx?$/.test(p);
+  /\.(test|spec)\.[cm]?[jt]sx?$/.test(p) ||
+  /(^|\/)(__tests__|tests?|e2e)\/[^/]+\.[cm]?[jt]sx?$/.test(p) ||
+  /(^|\/)(test_[^/]+|[^/]+_test)\.py$/.test(p) ||
+  /(^|\/)tests?\/(?:[^/]+\/)*(?:test_[^/]+|[^/]+_test|conftest)\.py$/.test(p);
 
 export const isSnapshot = (p: string): boolean => /(^|\/)__snapshots__\//.test(p) || /\.snap$/.test(p);
 
@@ -55,16 +58,18 @@ const CONFIG_PATTERNS: RegExp[] = [
   /(^|\/)tsconfig[^/]*\.json$/,
   /(^|\/)turbo\.json$/,
   /(^|\/)pnpm-workspace\.yaml$/,
+  /(^|\/)(pyproject\.toml|pytest\.ini|tox\.ini|setup\.cfg|mypy\.ini|ruff\.toml|\.ruff\.toml|\.coveragerc)$/,
 ];
 
 export const isConfigFile = (p: string): boolean => CONFIG_PATTERNS.some((re) => re.test(p));
 
-const SKIP_RE = /\b(?:test|it|describe)\.(?:skip|only|todo|fixme|fails)\b|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(|\.skip\s*\(|\.only\s*\(|\.todo\s*\(/;
+const SKIP_RE = /\b(?:test|it|describe)\.(?:skip|only|todo|fixme|fails)\b|\b(?:xit|xtest|xdescribe|fit|fdescribe)\s*\(|\.skip\s*\(|\.only\s*\(|\.todo\s*\(|@pytest\.mark\.(?:skip|skipif|xfail)\b|\bpytest\.(?:skip|xfail)\s*\(|@unittest\.skip/;
 
 /** Number of test cases written in a file (test/it calls, including .each as one). */
 export function countTests(text: string | undefined): number {
   if (!text) return 0;
-  return (text.match(/(?:^|[^\w.$])(?:test|it)(?:\.(?:each|concurrent|sequential|skip|only|todo|fixme|fails))*\s*(?:\(|`|\.each)/gm) ?? []).length;
+  const python = (text.match(/^[ \t]*(?:async\s+)?def\s+test_\w*/gm) ?? []).length;
+  return python + (text.match(/(?:^|[^\w.$])(?:test|it)(?:\.(?:each|concurrent|sequential|skip|only|todo|fixme|fails))*\s*(?:\(|`|\.each)/gm) ?? []).length;
 }
 
 const id = (kind: FlagKind, path: string, extra = ""): string =>

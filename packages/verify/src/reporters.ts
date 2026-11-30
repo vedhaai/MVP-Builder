@@ -34,8 +34,26 @@ export function parsePlaywrightJson(text: string): Counts {
   return { total: passed + failed + skipped, passed, failed, skipped };
 }
 
+/** JUnit XML as written by pytest (`--junitxml`): the counts on each <testsuite>, added up. */
+export function parseJunitXml(text: string): Counts {
+  const total = emptyCounts();
+  for (const tag of text.match(/<testsuite(?=[\s>])[^>]*>/g) ?? []) {
+    const attr = (name: string): number => num(Number(new RegExp(`\\b${name}="(\\d+)"`).exec(tag)?.[1] ?? 0));
+    const tests = attr("tests");
+    const failed = attr("failures") + attr("errors");
+    const skipped = attr("skipped");
+    total.total += tests;
+    total.failed += failed;
+    total.skipped += skipped;
+    total.passed += Math.max(0, tests - failed - skipped);
+  }
+  return total;
+}
+
 export function parseReport(spec: ReportSpec, text: string): Counts {
-  return spec.format === "vitest-json" ? parseVitestJson(text) : parsePlaywrightJson(text);
+  if (spec.format === "vitest-json") return parseVitestJson(text);
+  if (spec.format === "junit-xml") return parseJunitXml(text);
+  return parsePlaywrightJson(text);
 }
 
 export interface TestResult {

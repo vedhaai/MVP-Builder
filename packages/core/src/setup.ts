@@ -5,16 +5,19 @@
  */
 
 export const STACKS = [
-  { id: "react-node-postgres", label: "Full-stack app: React + Node API + Postgres" },
+  { id: "react-node-postgres", label: "Full-stack app: React + TypeScript + Node (Express) + Postgres" },
+  { id: "react-django-postgres", label: "Full-stack app: React + TypeScript + Django (Python) + Postgres" },
   { id: "react-static", label: "Static website: React pages, no backend or database" },
 ] as const;
 
 export const STATIC_STACK = "react-static";
+export const DJANGO_STACK = "react-django-postgres";
 
 /**
  * Guess the stack from the user's own words. Only a clear ask for a static site, landing page or
- * similar brochure-style site picks the static stack; anything that needs accounts, stored data
- * or an API (or that never mentions a website) stays on the full-stack default.
+ * similar brochure-style site picks the static stack. Naming Django or Python picks the Django
+ * stack. Anything else that needs accounts, stored data or an API (or that never mentions a
+ * website) stays on the Node (Express) full-stack default.
  */
 export function detectStack(requirement: string): string {
   const t = requirement.toLowerCase();
@@ -26,7 +29,8 @@ export function detectStack(requirement: string): string {
     /\b(log\s?in|sign\s?(in|up)|accounts?|authentication|database|dashboard|admin|checkout|payments?|real[- ]time|crud)\b/.test(t) &&
     !/\b(no|without)\s+(a\s+)?(backend|back-end|server|database|api)\b/.test(t) &&
     !/\bstatic\s+(web\s*site|web\s*page|site|page|html)/.test(t);
-  return staticAsk && !dynamicAsk ? STATIC_STACK : STACKS[0].id;
+  if (staticAsk && !dynamicAsk) return STATIC_STACK;
+  return /\b(django|python)\b/.test(t) ? DJANGO_STACK : STACKS[0].id;
 }
 
 export type SetupKey = "platform" | "name" | "owner" | "repoMode" | "layout" | "existingRepos" | "stack" | "board";

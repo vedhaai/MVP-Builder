@@ -1,0 +1,18 @@
+{
+  "name": "{{name}}",
+  "private": true,
+  "packageManager": "pnpm@12.23.0",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "build": "pnpm --filter ./apps/web build",
+    "lint": "pnpm --filter ./apps/web lint && pnpm lint:api",
+    "lint:api": "cd apps/api && python -m ruff check . && python -m ruff format --check .",
+    "typecheck": "pnpm --filter ./apps/web typecheck && pnpm typecheck:api",
+    "typecheck:api": "cd apps/api && python -m mypy .",
+    "test": "pnpm --filter ./apps/web test && pnpm test:api",
+    "test:api": "cd apps/api && python -m pytest",
+    "test:json": "pnpm --filter ./apps/web test:json && cd apps/api && python -m pytest --junitxml=.mvpb-results/unit.xml",
+    "db:migrate": "cd apps/api && python manage.py migrate --noinput",
+    "e2e": "pnpm build && pnpm --filter ./apps/web e2e"
+  }
+}

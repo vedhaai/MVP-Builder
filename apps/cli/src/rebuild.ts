@@ -218,8 +218,8 @@ export async function rebuildWorkspace(d: {
     owner,
     repoMode: "create-new",
     layout,
-    // a single repo with no apps/api (and no migrations) is the static website stack
-    stack: !separate && !existsSync(join(d.root, found[0]!.dir, "apps", "api")) ? "react-static" : "react-node-postgres",
+    // a single repo with no apps/api is the static website stack; a manage.py in the API folder is Django
+    stack: stackOf(d.root, separate ? api?.dir : found[0]!.dir, separate),
     board: boardRef ? "yes" : "no",
     openspecDir,
     repos: repoMap,
@@ -245,4 +245,12 @@ export async function rebuildWorkspace(d: {
   }
   saveState(d.root, state);
   return { state, notes };
+}
+
+/** Which stack a rebuilt product uses, judged from the files in its repo(s). */
+function stackOf(root: string, apiRepoDir: string | undefined, separate: boolean): string {
+  if (!apiRepoDir) return "react-node-postgres";
+  const apiDir = separate ? join(root, apiRepoDir) : join(root, apiRepoDir, "apps", "api");
+  if (!separate && !existsSync(apiDir)) return "react-static";
+  return existsSync(join(apiDir, "manage.py")) ? "react-django-postgres" : "react-node-postgres";
 }

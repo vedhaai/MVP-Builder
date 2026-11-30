@@ -14,5 +14,7 @@ await build({
   banner: { js: "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);" },
 });
 // the template files are read from disk at run time
-cpSync("../../packages/templates/react-node-postgres", "bundle/templates/react-node-postgres", { recursive: true });
+for (const stack of ["react-node-postgres", "react-django-postgres"]) {
+  cpSync(`../../packages/templates/${stack}`, `bundle/templates/${stack}`, { recursive: true });
+}
 console.log("bundled");

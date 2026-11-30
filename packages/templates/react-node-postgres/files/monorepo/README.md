@@ -1,6 +1,6 @@
 # {{title}}
 
-One repo, two apps: `apps/web` (React + Vite) and `apps/api` (Fastify + Postgres). The product spec, plan, design and reviews live in [`openspec/`](openspec/).
+One repo, two apps: `apps/web` (React + Vite) and `apps/api` (Express + Postgres). The product spec, plan, design and reviews live in [`openspec/`](openspec/).
 
 ## Run it locally
 

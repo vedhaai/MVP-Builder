@@ -109,6 +109,13 @@ describe("stacks", () => {
     }
   });
 
+  test("naming Django or Python picks the Django stack; a static ask still wins", () => {
+    for (const text of ["A task tracker built with Django", "Use Python for the backend of a booking app"]) {
+      expect(detectStack(text), text).toBe("react-django-postgres");
+    }
+    expect(detectStack("A static landing page, no backend, I know Python")).toBe("react-static");
+  });
+
   test("anything needing accounts, data or an API stays full-stack", () => {
     for (const text of [
       "A team task tracker where users sign in and manage tasks",
@@ -126,7 +133,7 @@ describe("stacks", () => {
     if (n.kind !== "question") throw new Error("expected a question");
     expect(n.question.key).toBe("stack");
     expect(n.question.default).toBe("react-static");
-    expect(n.question.options!.map((o) => o.value)).toEqual(["react-node-postgres", "react-static"]);
+    expect(n.question.options!.map((o) => o.value)).toEqual(["react-node-postgres", "react-django-postgres", "react-static"]);
     expect(acceptDefaults(f).stack).toBe("react-static");
   });
 

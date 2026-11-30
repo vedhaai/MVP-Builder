@@ -24,13 +24,22 @@ export interface RenderedFile {
 
 export type RenderedRepos = Partial<Record<RepoRole, RenderedFile[]>>;
 
-export const STACK_IDS = ["react-node-postgres", "react-static"] as const;
+export const STACK_IDS = ["react-node-postgres", "react-django-postgres", "react-static"] as const;
 
 /** The static website stack: one repo, a React (Vite) site, no API and no database. */
 export const isStaticStack = (stack: string): boolean => stack === "react-static";
 
-/** Both stacks share one template folder; the static one is the web app plus its own overlay. */
-const TEMPLATE_DIR = "react-node-postgres";
+/** React + TypeScript web app with a Django API (Python) on Postgres. */
+export const isDjangoStack = (stack: string): boolean => stack === "react-django-postgres";
+
+const isKnownStack = (stack: string): boolean => (STACK_IDS as readonly string[]).includes(stack);
+
+/**
+ * The React web app (and the static site built from it) lives in the Express template folder;
+ * the Django stack reuses it and adds its own API, root files and CI.
+ */
+const WEB_DIR = "react-node-postgres";
+const DJANGO_DIR = "react-django-postgres";
 
 /** Web app files the static site does not use: sign-in pages, the API client and their tests. */
 const STATIC_EXCLUDE = new Set([
@@ -45,8 +54,7 @@ const STATIC_EXCLUDE = new Set([
 
 const here = dirname(fileURLToPath(import.meta.url));
 // In the repo the stacks sit next to src/dist; in the published bundle they sit in ./templates.
-const filesDir = (stack: string) => {
-  const dir = stack === "react-static" ? TEMPLATE_DIR : stack;
+const filesDir = (dir: string) => {
   const bundled = join(here, "templates", dir, "files");
   return existsSync(bundled) ? bundled : join(here, "..", dir, "files");
 };
@@ -79,13 +87,13 @@ function fill(text: string, opts: RenderOptions): string {
 /** Collect files from `source` into `target`, mapped under `into`. Later layers override earlier ones. */
 function layer(
   target: Map<string, string>,
-  stack: string,
+  dir: string,
   source: string,
   into: string,
   opts: RenderOptions,
   exclude?: ReadonlySet<string>,
 ): void {
-  const root = join(filesDir(stack), source);
+  const root = join(filesDir(dir), source);
   for (const rel of walk(root)) {
     if (exclude?.has(rel)) continue;
     const parts = rel.split("/");
@@ -95,8 +103,8 @@ function layer(
   }
 }
 
-function lockfile(stack: string, name: string): string | undefined {
-  const p = join(filesDir(stack), "locks", `${name}.yaml`);
+function lockfile(dir: string, name: string): string | undefined {
+  const p = join(filesDir(dir), "locks", `${name}.yaml`);
   return existsSync(p) ? readFileSync(p, "utf8") : undefined;
 }
 
@@ -105,44 +113,48 @@ const toFiles = (m: Map<string, string>): RenderedFile[] =>
 
 /** Render a stack template for a layout. Pure: returns files per repo role, writes nothing. */
 export function renderTemplate(opts: RenderOptions): RenderedRepos {
-  if (!(STACK_IDS as readonly string[]).includes(opts.stack)) throw new Error(`Unknown stack ${opts.stack}`);
+  if (!isKnownStack(opts.stack)) throw new Error(`Unknown stack ${opts.stack}`);
   const s = opts.stack;
   if (isStaticStack(s)) {
     if (opts.layout !== "monorepo") throw new Error("A static website is a single repo; use the monorepo layout.");
     const site = new Map<string, string>();
-    layer(site, s, "web", "", opts, STATIC_EXCLUDE);
-    layer(site, s, "static", "", opts);
+    layer(site, WEB_DIR, "web", "", opts, STATIC_EXCLUDE);
+    layer(site, WEB_DIR, "static", "", opts);
     // same dependencies as the web app, so its lockfile fits
-    const lock = lockfile(s, "web");
+    const lock = lockfile(WEB_DIR, "web");
     if (lock) site.set("pnpm-lock.yaml", lock);
     return { main: toFiles(site) };
   }
+  // The API folder differs per stack; the React web app is shared.
+  const api = isDjangoStack(s) ? DJANGO_DIR : WEB_DIR;
   if (opts.layout === "monorepo") {
     const main = new Map<string, string>();
-    layer(main, s, "monorepo", "", opts);
-    layer(main, s, "api", "apps/api", opts);
-    layer(main, s, "monorepo-api", "apps/api", opts);
-    layer(main, s, "web", "apps/web", opts);
-    layer(main, s, "monorepo-web", "apps/web", opts);
-    const lock = lockfile(s, "monorepo");
+    layer(main, api, "monorepo", "", opts);
+    layer(main, api, "api", "apps/api", opts);
+    layer(main, api, "monorepo-api", "apps/api", opts);
+    layer(main, WEB_DIR, "web", "apps/web", opts);
+    // the Express template's web overlay starts its API with pnpm; Django brings its own
+    layer(main, WEB_DIR, "monorepo-web", "apps/web", opts, isDjangoStack(s) ? new Set(["playwright.config.ts"]) : undefined);
+    if (isDjangoStack(s)) layer(main, api, "monorepo-web", "apps/web", opts);
+    const lock = lockfile(api, "monorepo");
     if (lock) main.set("pnpm-lock.yaml", lock);
     return { main: toFiles(main) };
   }
   const web = new Map<string, string>();
-  layer(web, s, "web", "", opts);
-  layer(web, s, "separate-web", "", opts);
-  const webLock = lockfile(s, "web");
+  layer(web, WEB_DIR, "web", "", opts);
+  layer(web, WEB_DIR, "separate-web", "", opts);
+  const webLock = lockfile(WEB_DIR, "web");
   if (webLock) web.set("pnpm-lock.yaml", webLock);
 
-  const api = new Map<string, string>();
-  layer(api, s, "api", "", opts);
-  layer(api, s, "separate-api", "", opts);
-  const apiLock = lockfile(s, "api");
-  if (apiLock) api.set("pnpm-lock.yaml", apiLock);
+  const apiRepo = new Map<string, string>();
+  layer(apiRepo, api, "api", "", opts);
+  layer(apiRepo, api, "separate-api", "", opts);
+  const apiLock = lockfile(api, "api");
+  if (apiLock) apiRepo.set("pnpm-lock.yaml", apiLock);
 
   const spec = new Map<string, string>();
-  layer(spec, s, "separate-spec", "", opts);
-  return { spec: toFiles(spec), web: toFiles(web), api: toFiles(api) };
+  layer(spec, WEB_DIR, "separate-spec", "", opts);
+  return { spec: toFiles(spec), web: toFiles(web), api: toFiles(apiRepo) };
 }
 
 export interface RunGuideOptions {
@@ -158,7 +170,7 @@ export interface RunGuideOptions {
  * Short and copy-pasteable; the full guide is in the handover report.
  */
 export function finishMessage(o: RunGuideOptions & { repos?: string[]; report?: string }): string {
-  if (!(STACK_IDS as readonly string[]).includes(o.stack)) throw new Error(`Unknown stack ${o.stack}`);
+  if (!isKnownStack(o.stack)) throw new Error(`Unknown stack ${o.stack}`);
   const db = "DATABASE_URL=postgres://postgres:postgres@localhost:5432/app";
   if (isStaticStack(o.stack)) {
     return [
@@ -176,8 +188,29 @@ export function finishMessage(o: RunGuideOptions & { repos?: string[]; report?: 
       "Thank you from MVP Builder.",
     ].join("\n");
   }
-  const steps =
-    o.layout === "monorepo"
+  const djangoDb = "DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/app";
+  const steps = isDjangoStack(o.stack)
+    ? o.layout === "monorepo"
+      ? [
+          `cd ${o.dirs.main ?? "app"}`,
+          "docker compose up -d --wait",
+          "pnpm install",
+          "python -m venv .venv && . .venv/bin/activate      # Windows: .venv\\Scripts\\activate",
+          "python -m pip install -r apps/api/requirements-dev.txt",
+          `${djangoDb} pnpm db:migrate`,
+          `cd apps/api && ${djangoDb} python manage.py runserver 4000      # API on http://localhost:4000 (run this in one terminal)`,
+          "pnpm --filter ./apps/web dev            # web app on http://localhost:3000 (run this in another, from the repo root)",
+        ]
+      : [
+          `cd ${o.dirs.api ?? "api"}`,
+          "docker compose up -d --wait",
+          "python -m venv .venv && . .venv/bin/activate      # Windows: .venv\\Scripts\\activate",
+          "python -m pip install -r requirements-dev.txt",
+          `export ${djangoDb} && python manage.py migrate`,
+          "python manage.py runserver 4000      # API on http://localhost:4000 (run this in one terminal)",
+          `cd ../${o.dirs.web ?? "web"} && pnpm install && pnpm dev      # web app on http://localhost:3000 (run this in another)`,
+        ]
+    : o.layout === "monorepo"
       ? [
           `cd ${o.dirs.main ?? "app"}`,
           "docker compose up -d --wait",
@@ -210,7 +243,7 @@ export function finishMessage(o: RunGuideOptions & { repos?: string[]; report?: 
 
 /** How to run the finished product on a laptop. Specific to the stack, so it lives with the template. */
 export function localRunGuide(o: RunGuideOptions): string {
-  if (!(STACK_IDS as readonly string[]).includes(o.stack)) throw new Error(`Unknown stack ${o.stack}`);
+  if (!isKnownStack(o.stack)) throw new Error(`Unknown stack ${o.stack}`);
   if (isStaticStack(o.stack)) {
     return [
       `# Run ${o.title} locally`,
@@ -247,6 +280,7 @@ export function localRunGuide(o: RunGuideOptions): string {
       "There is no server, database or sign-in, so there are no settings to configure.",
     ].join("\n");
   }
+  if (isDjangoStack(o.stack)) return djangoRunGuide(o);
   const prereq = [
     "## What you need",
     "",
@@ -339,6 +373,126 @@ export function localRunGuide(o: RunGuideOptions): string {
     "",
     "```",
     `cd ${api} && DATABASE_URL=postgres://postgres:postgres@localhost:5432/app_test pnpm lint && pnpm typecheck && pnpm test`,
+    `cd ${web} && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm e2e   # the API is mocked here`,
+    "```",
+    "",
+    "## Stop and reset",
+    "",
+    "```",
+    `cd ${api} && docker compose down -v`,
+    "```",
+    "",
+    ...envTable,
+  ].join("\n");
+}
+
+const DJANGO_DB = "postgres://postgres:postgres@127.0.0.1:5432/app";
+const DJANGO_TEST_DB = "postgres://postgres:postgres@127.0.0.1:5432/app_test";
+
+/** The run guide for the Django stack: Python virtualenv for the API, pnpm for the web app. */
+function djangoRunGuide(o: RunGuideOptions): string {
+  const prereq = [
+    "## What you need",
+    "",
+    "- Node.js 22 or newer, and pnpm (`corepack enable` turns it on)",
+    "- Python 3.12 or newer",
+    "- Docker, for the local PostgreSQL database",
+    "- Git",
+    "",
+  ];
+  const envTable = [
+    "## Settings",
+    "",
+    "| Variable | Used by | Default |",
+    "|---|---|---|",
+    `| \`DATABASE_URL\` | API and its tests | \`${DJANGO_DB}\` (tests use \`.../app_test\`) |`,
+    "| `PORT` | API in production (gunicorn) | `4000` |",
+    "| `SECRET_KEY` | API; required when `DJANGO_ENV=production` | a development-only value |",
+    "| `DJANGO_ENV` | API; `production` turns on secure cookies | unset |",
+    "| `ALLOWED_HOSTS` | API, comma-separated host names | `localhost,127.0.0.1,testserver` |",
+    "| `API_URL` | web, at build and start (where `/api` is proxied) | `http://localhost:4000` |",
+    "",
+    "The passwords in `docker-compose.yml` are development defaults for your own machine only.",
+    "",
+  ];
+  if (o.layout === "monorepo") {
+    const dir = o.dirs.main ?? "app";
+    return [
+      `# Run ${o.title} locally`,
+      "",
+      ...prereq,
+      "## Start it",
+      "",
+      "```",
+      `cd ${dir}`,
+      "docker compose up -d --wait        # PostgreSQL on :5432 (databases: app, app_test)",
+      "pnpm install",
+      "python -m venv .venv",
+      ". .venv/bin/activate               # Windows: .venv\\Scripts\\activate",
+      "python -m pip install -r apps/api/requirements-dev.txt",
+      `DATABASE_URL=${DJANGO_DB} pnpm db:migrate`,
+      "```",
+      "",
+      "In one terminal (with the virtualenv active):",
+      "```",
+      `cd apps/api && DATABASE_URL=${DJANGO_DB} python manage.py runserver 4000`,
+      "```",
+      "In another, from the repository root:",
+      "```",
+      "pnpm --filter ./apps/web dev",
+      "```",
+      "",
+      "Open http://localhost:3000 (the API answers at http://localhost:4000/health).",
+      "",
+      "## Check it",
+      "",
+      "```",
+      `DATABASE_URL=${DJANGO_TEST_DB} pnpm lint && pnpm typecheck && pnpm test`,
+      "pnpm e2e        # builds the web app, migrates and runs the browser tests on the full stack",
+      "```",
+      "",
+      "## Stop and reset",
+      "",
+      "```",
+      "docker compose down        # stop, keep the data",
+      "docker compose down -v     # stop and delete the data",
+      "```",
+      "",
+      ...envTable,
+    ].join("\n");
+  }
+  const api = o.dirs.api ?? "api";
+  const web = o.dirs.web ?? "web";
+  return [
+    `# Run ${o.title} locally`,
+    "",
+    ...prereq,
+    "## Start the API",
+    "",
+    "```",
+    `cd ${api}`,
+    "docker compose up -d --wait        # PostgreSQL on :5432",
+    "python -m venv .venv",
+    ". .venv/bin/activate               # Windows: .venv\\Scripts\\activate",
+    "python -m pip install -r requirements-dev.txt",
+    `export DATABASE_URL=${DJANGO_DB}`,
+    "python manage.py migrate",
+    "python manage.py runserver 4000    # http://localhost:4000",
+    "```",
+    "",
+    "## Start the web app",
+    "",
+    "In another terminal:",
+    "```",
+    `cd ${web}`,
+    "pnpm install",
+    "pnpm dev                            # http://localhost:3000, proxies /api to the API",
+    "```",
+    "",
+    "## Check it",
+    "",
+    "```",
+    `cd ${api} && DATABASE_URL=${DJANGO_TEST_DB} python -m pytest && python -m ruff check . && python -m mypy .`,
     `cd ${web} && pnpm lint && pnpm typecheck && pnpm test && pnpm build && pnpm e2e   # the API is mocked here`,
     "```",
     "",

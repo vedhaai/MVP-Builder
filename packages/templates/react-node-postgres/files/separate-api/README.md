@@ -1,6 +1,6 @@
 # {{title}}: API
 
-The Fastify + Postgres backend. It implements the contract in the spec repo, which is the source of truth: https://github.com/{{owner}}/{{name}}-spec. The frontend is in https://github.com/{{owner}}/{{name}}-web.
+The Express + Postgres backend. It implements the contract in the spec repo, which is the source of truth: https://github.com/{{owner}}/{{name}}-spec. The frontend is in https://github.com/{{owner}}/{{name}}-web.
 
 ## Run it locally
 

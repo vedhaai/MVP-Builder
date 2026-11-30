@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 export const ReportSpec = z.object({
-  format: z.enum(["vitest-json", "playwright-json"]),
+  format: z.enum(["vitest-json", "playwright-json", "junit-xml"]),
   /** Relative to the repo root. */
   path: z.string().min(1),
 });

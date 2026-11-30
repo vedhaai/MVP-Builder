@@ -263,3 +263,79 @@ describe("static website stack", () => {
     expect(m).not.toMatch(/docker|db:migrate|create an account/);
   });
 });
+
+describe("Django stack", () => {
+  const dj = { stack: "react-django-postgres", name: "shop", title: "Team Shop", owner: "alice" };
+  const mono = renderTemplate({ ...dj, layout: "monorepo" }).main!;
+  const sep = renderTemplate({ ...dj, layout: "separate" });
+
+  test("monorepo: the shared React web app plus a Django API, and nothing from the Express API", () => {
+    for (const p of [
+      "package.json", "pnpm-workspace.yaml", "mvpb.json", "docker-compose.yml", "README.md", ".gitignore", ".dockerignore",
+      ".github/workflows/ci.yml", ".github/workflows/preview.yml", "infra/preview.bicep", "docker/initdb.sql", "pnpm-lock.yaml",
+      "apps/api/manage.py", "apps/api/config/settings.py", "apps/api/accounts/views.py", "apps/api/accounts/migrations/0001_initial.py",
+      "apps/api/tests/test_auth.py", "apps/api/requirements.txt", "apps/api/requirements-dev.txt", "apps/api/pyproject.toml",
+      "apps/api/.gitignore", "apps/api/Dockerfile",
+      "apps/web/src/pages/Home.tsx", "apps/web/e2e/auth.spec.ts", "apps/web/Dockerfile", "apps/web/nginx.conf.template",
+    ]) {
+      expect(paths(mono), p).toContain(p);
+    }
+    expect(paths(mono)).not.toContain("turbo.json");
+    expect(paths(mono).some((p) => p.startsWith("apps/api/src/") || p.endsWith("001_init.sql"))).toBe(false);
+  });
+
+  test("e2e starts Django (migrate, then runserver) instead of the Node API", () => {
+    const cfg = find(mono, "apps/web/playwright.config.ts")!.content;
+    expect(cfg).toContain("manage.py runserver");
+    expect(cfg).not.toContain("pnpm --dir ../api");
+  });
+
+  test("mvpb.json measures pytest (junit-xml) and vitest, and the Python tools are pinned", () => {
+    const cfg = JSON.parse(find(mono, "mvpb.json")!.content);
+    expect(cfg.install).toContain("pip install -r apps/api/requirements-dev.txt");
+    expect(cfg.migrate).toBe("pnpm db:migrate");
+    expect(cfg.unit.reports).toEqual([
+      { format: "junit-xml", path: "apps/api/.mvpb-results/unit.xml" },
+      { format: "vitest-json", path: "apps/web/.mvpb-results/unit.json" },
+    ]);
+    for (const l of find(mono, "apps/api/requirements.txt")!.content.trim().split("\n")) expect(l).toMatch(/==\d/);
+  });
+
+  test("separate: spec, web (API mocked) and a self-contained Django api repo", () => {
+    expect(Object.keys(sep).sort()).toEqual(["api", "spec", "web"]);
+    expect(paths(sep.api)).toContain("manage.py");
+    expect(paths(sep.api)).toContain("accounts/migrations/0001_initial.py");
+    expect(paths(sep.api)).toContain("mvpb.json");
+    expect(paths(sep.api)).toContain(".github/workflows/ci.yml");
+    expect(paths(sep.api)).toContain(".gitignore");
+    expect(paths(sep.api)).not.toContain("pnpm-lock.yaml");
+    expect(find(sep.web, "e2e/support.ts")!.content).toContain("page.route");
+    const cfg = JSON.parse(find(sep.api, "mvpb.json")!.content);
+    expect(cfg.unit.reports[0].format).toBe("junit-xml");
+  });
+
+  test("names are filled in and no placeholders are left", () => {
+    expect(find(mono, "apps/api/pyproject.toml")!.content).toContain('name = "shop-api"');
+    expect(find(mono, "package.json")!.content).toContain('"name": "shop"');
+    for (const f of [...mono, ...sep.api!, ...sep.web!, ...sep.spec!]) expect(f.content, f.path).not.toMatch(/\{\{(name|title|owner)\}\}/);
+  });
+
+  test("the API contract matches the Express stack so the web app works with either", () => {
+    const views = find(mono, "apps/api/accounts/views.py")!.content;
+    const urls = find(mono, "apps/api/accounts/urls.py")!.content;
+    for (const route of ["health", "auth/register", "auth/login", "auth/logout", "me"]) expect(urls).toContain(`"${route}"`);
+    for (const msg of ["Wrong email or password.", "Not signed in.", "An account with that email already exists."]) expect(views).toContain(msg);
+  });
+
+  test("run guide and finish message use Python tooling for the API", () => {
+    const g = localRunGuide({ stack: dj.stack, layout: "monorepo", title: "Team Shop", dirs: { main: "shop" } });
+    for (const needle of ["python -m venv", "requirements-dev.txt", "manage.py runserver", "docker compose up", "SECRET_KEY"]) expect(g).toContain(needle);
+    expect(g).not.toContain("--filter ./apps/api");
+    const sepGuide = localRunGuide({ stack: dj.stack, layout: "separate", title: "Team Shop", dirs: { api: "shop-api", web: "shop-web" } });
+    expect(sepGuide).toContain("cd shop-api");
+    expect(sepGuide).toContain("python manage.py migrate");
+    const m = finishMessage({ stack: dj.stack, layout: "monorepo", title: "Team Shop", dirs: { main: "shop" } });
+    expect(m).toContain("manage.py runserver");
+    expect(m).toContain("create an account");
+  });
+});

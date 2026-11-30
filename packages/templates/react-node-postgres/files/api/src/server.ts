@@ -12,12 +12,14 @@ if (applied.length) console.log(`Applied migrations: ${applied.join(", ")}`);
 
 const app = buildApp(pool, { production: config.production });
 
-await app.listen({ port: config.port, host: "0.0.0.0" });
-console.log(`API listening on :${config.port}`);
+const server = app.listen(config.port, "0.0.0.0", () => {
+  console.log(`API listening on :${config.port}`);
+});
 
-const stop = async () => {
-  await app.close();
-  await pool.end();
+const stop = () => {
+  server.close(() => {
+    void pool.end();
+  });
 };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);

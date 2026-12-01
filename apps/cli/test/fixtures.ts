@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 export const validSpec = {
@@ -33,6 +33,45 @@ export function put(root: string, rel: string, content: string | object): void {
   const target = join(root, rel);
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, typeof content === "string" ? content : JSON.stringify(content, null, 2));
+  // every final review comes with a passing production-readiness report, unless the test wrote its own
+  if (rel.endsWith("reviews/review-final.json")) {
+    const ready = join(root, rel.replace("reviews/review-final.json", "reports/readiness.json"));
+    if (!existsSync(ready)) {
+      mkdirSync(dirname(ready), { recursive: true });
+      const areas = ["security", "scalability", "reliability", "cost", "performance", "accessibility", "testing", "infrastructure"].map((area) => ({
+        area, status: "pass", summary: `Checked ${area} against the repo and the CI results.`, findings: [],
+      }));
+      writeFileSync(ready, JSON.stringify({ areas }, null, 2));
+    }
+    // ...and the files the pre-handover check looks for, in the primary repo (or the spec, web and api repos)
+    const first = rel.split("/")[0]!;
+    const separate = first.endsWith("-spec");
+    const stem = first.replace(/-spec$/, "");
+    const code = separate ? [`${stem}-web`, `${stem}-api`] : [first];
+    const server = separate ? `${stem}-api` : first;
+    const docs: [string, string][] = [
+      ...code.map((d): [string, string] => [`${d}/.github/workflows/ci.yml`, "name: ci\n"]),
+      [`${server}/Dockerfile`, "FROM scratch\n"],
+      [`${server}/docker-compose.yml`, "services: {}\n"],
+      [`${server}/infra/main.bicep`, "// infra\n"],
+      [`${first}/docs/runbook.md`, "# Runbook\n"],
+      [`${first}/docs/production-readiness.md`, "# Production readiness\n"],
+    ];
+    for (const [f, text] of docs) {
+      const abs = join(root, f);
+      if (existsSync(abs)) continue;
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, text);
+      // keep the stand-in files out of the "uncommitted changes" check; a real build commits them in a story
+      const repoDir = join(root, f.split("/")[0]!);
+      const exclude = join(repoDir, ".git", "info", "exclude");
+      if (existsSync(join(repoDir, ".git"))) {
+        mkdirSync(dirname(exclude), { recursive: true });
+        appendFileSync(exclude, `/${f.split("/").slice(1).join("/")}
+`);
+      }
+    }
+  }
 }
 
 export const DRAFT = ".mvpb/draft";

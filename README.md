@@ -43,7 +43,7 @@ You:  /mvpb:start "A team task tracker where managers assign tasks and members u
 
 You:  mvpb approve                    # in your own terminal: the plan is yours to approve
 
-      setup     a few questions (each with a default), then your repos, board and a full-stack app (React + Node/Express + Postgres, or React + Django + Postgres) or a static React website
+      setup     a few questions (each with a default: frontend, backend, database, extra libraries, scale, tenancy, compliance, cloud), then your repos and board; your agent scaffolds the app in the first story
       design    architecture, data model, API contract, page map, design system, test scenarios
 
 You:  mvpb approve                    # the design, after a fresh reviewer has judged it
@@ -145,7 +145,7 @@ Only Claude Code runs the heavy roles in fresh subagents; the others work throug
 - `/mvpb:continue` to resume after a break
 - `/mvpb:status` to see progress
 
-When the plan and the design are ready, the agent will tell you to run `mvpb approve` in your own terminal. Between the two approvals you answer a few setup questions once (where the repos live, one repo or three, the stack), each with a suggested default. After the design approval, the rest runs on its own.
+When the plan and the design are ready, the agent will tell you to run `mvpb approve` in your own terminal. Between the two approvals you answer a few setup questions once (where the repos live, one repo or three, the technology, the production profile), each with a suggested default. After the design approval, the rest runs on its own.
 
 > [!TIP]
 > Prefer to let it run unattended? `mvpb run --requirement "..."` drives your agent headless through the whole build (`--agent claude|codex|gemini`). See [Autopilot](#autopilot).
@@ -161,7 +161,7 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 | 1 | Intake | Agent | Reads your requirement, asks only what is missing, saves it verbatim, writes the product spec. |
 | 2 | Plan | Agent | Features, epics and phases; every requirement must be covered. |
 | 3 | Approve | **You** | `mvpb approve` in your own terminal. |
-| 4 | Setup | CLI | Platform, repos, layout (one repo or three) and stack (React + TypeScript + Node/Express + Postgres, React + TypeScript + Django + Postgres, or a static React website when you ask for one); creates everything from the template. |
+| 4 | Setup | CLI | Platform, repos, layout (one repo or three), then one question each for frontend, backend and database, one per extra library category (ORM, UI, styling, state, auth) and the production profile (expected scale, tenancy, compliance, cloud). Anything your requirement names is used without asking. Creates the repos with a README and .gitignore; the app itself is scaffolded in the first story. |
 | 5 | Design | Agent | Architecture, data model, OpenAPI contract, page map, design system, WHEN/THEN specs. |
 | 6 | Plan review | Reviewer | A fresh-context review against your original words, including design quality. |
 | 7 | Approve | **You** | You read the findings and approve the design. |
@@ -171,7 +171,7 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 | 11 | Build | Agent per story | One story, one branch, a fresh agent. The CLI runs the checks, pushes, opens the PR and merges. |
 | 12 | Wave review | Reviewer | After every wave merges. |
 | 13 | Final testing | Agent + CLI | A browser test per scenario, a role check per user type, an accessibility check per page, on a fresh environment. |
-| 14 | Final review | Reviewer | Every requirement has a merged story, a scenario and a passing test, or you descoped it. |
+| 14 | Final review | Reviewer | Every requirement has a merged story, a scenario and a passing test, or you descoped it. Also a production-readiness review of eight areas (security, scalability, reliability, cost, performance, accessibility, testing, infrastructure) and a check that the Dockerfile, CI, infra and docs files exist. A pass is refused while any critical finding is open. |
 | 15 | Handover | CLI | Report, local run guide, and the instructions to start the server. |
 
 <details>
@@ -190,12 +190,14 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 
 - **Technology:** any frontend, any backend and any database. If your requirement names them ("a Vue frontend, a Django API and MongoDB"), those are used without asking. Anything it does not name, setup asks for, each with a default and a "something else" option where you type your own (for example Elixir Phoenix or Cassandra). Suggested choices: React, Next.js, Vue, Angular, Svelte, Node (Express, NestJS, Fastify), Django, FastAPI, Flask, Spring Boot, ASP.NET Core, Go, Rails, Laravel, Rust; PostgreSQL, MySQL, SQLite, MongoDB, SQL Server, Redis, DynamoDB; or no backend at all for a static site.
   - Your coding agent scaffolds the project in the first story, in the technology you chose. The CLI measures every stack the same way, through the `mvpb.json` that story writes (`mvpb schema mvpb` prints its shape), so nothing is hard-wired to one language.
-  - Both ship email and password sessions already built, and the same API contract, so the web app is identical.
-- **Layout:** one monorepo, or three repos (spec, web, api), your choice at setup.
-- **Quality built in:** lint, typecheck, unit tests, Playwright end-to-end tests with axe accessibility checks in light and dark, GitHub Actions CI, Docker Compose for the database.
-- **A design system:** tokens for color, type, space, radius and shadow in light and dark; a component library; a `/styleguide` page; `pnpm shots` for visual review.
+  - **Extra libraries:** an ORM (Prisma, Drizzle, SQLAlchemy, Hibernate, EF Core, GORM, ...), a UI library (MUI, Chakra, Ant Design, shadcn/ui, Vuetify, ...), styling (Tailwind, Bootstrap, Sass), state (Redux Toolkit, Zustand, TanStack Query, Pinia, NgRx) and auth (Passport, Auth.js, Auth0, Clerk) are asked as separate questions, skipped when named in your requirement, and wired in properly: the ORM's own migrations, the UI library's theme carrying your design tokens. Known libraries that do not fit your stack are rejected at setup.
+  - Every app keeps one API contract (health, register, login, logout, me, session cookie), whatever the technology.
+- **Production profile:** setup asks expected scale (small, growth, large), single or multi-tenant, compliance (GDPR, HIPAA, SOC 2, PCI or your own) and cloud (Azure, AWS, GCP, self-hosted). The answers are written to `openspec/production-profile.md` and decide what is mandatory: queues, caching and autoscaling for growth, a multi-region plan for large, tenant isolation for multi-tenant, the controls each compliance rule needs, and the infrastructure-as-code tool for your cloud.
+- **Production standards:** every app is built to a production baseline, not a demo: OWASP protections, server-side authorization, validated input, rate limits, secure headers, migrations, health checks, structured logs, a production Dockerfile, CI, infrastructure as code, a runbook and a readiness checklist. Before handover a reviewer scores eight areas and the CLI checks the files exist; the build is not handed over while a critical finding is open.- **Layout:** one monorepo, or three repos (spec, web, api), your choice at setup.
+- **Quality built in:** lint, typecheck, unit tests, Playwright end-to-end tests with axe accessibility checks in light and dark, GitHub Actions CI, Docker and Docker Compose, infrastructure as code for your cloud.
+- **A design system:** tokens for color, type, space, radius and shadow in light and dark; a component library; a `/styleguide` page; a screenshot script for visual review.
 - **Documentation:** the product spec, the design, the traceability matrix, the decisions you made, and a handover report.
-- **Migrations that apply themselves:** a check on every story, and automatically when the API starts.
+- **Migrations:** always through your technology's own tool, applied on every story check from a fresh database.
 
 </details>
 

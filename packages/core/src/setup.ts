@@ -8,9 +8,11 @@ import { CATALOG, CUSTOM_TECH_RE, DEFAULT_TECH, NONE, OTHER, TECH_KEYS, isKnownT
 
 export * from "./tech.js";
 export * from "./extras.js";
+export * from "./production.js";
+import { PROD_DEFAULTS, PROD_KEYS, PROD_PROMPT, parseCompliance, prodOptions, resolveProduction, type ProdKey, type ProdProfile } from "./production.js";
 import { EXTRAS, EXTRA_KEYS, extraLabel, extrasConflicts, parseExtras, type ExtraKey } from "./extras.js";
 
-export type SetupKey = "platform" | "name" | "owner" | "repoMode" | "layout" | "existingRepos" | TechKey | ExtraKey | "board";
+export type SetupKey = "platform" | "name" | "owner" | "repoMode" | "layout" | "existingRepos" | TechKey | ExtraKey | ProdKey | "board";
 export type SetupAnswers = Partial<Record<SetupKey, string>>;
 export type RepoRole = "main" | "spec" | "web" | "api";
 
@@ -27,6 +29,8 @@ export interface SetupFacts {
   detected?: DetectedTech;
   /** Extra libraries the requirement names (see detectExtras); used without asking. */
   detectedExtras?: string[];
+  /** Production answers the requirement names (see detectProduction); used without asking. */
+  detectedProd?: Partial<ProdProfile>;
   signedIn: boolean;
   owners: OwnerFact[];
 }
@@ -268,6 +272,14 @@ export function nextSetup(a: SetupAnswers, f: SetupFacts): NextSetup {
     if (a[key] !== undefined || namedFor(key, f).length > 0 || !extraApplies(key, tech)) continue;
     return { kind: "question", question: extraQuestion(key, tech) };
   }
+  // production profile; a static site has no users' data to isolate or protect, so only the cloud is asked
+  const staticSite = tech.backend === NONE;
+  const prod = resolveProduction(a, f.detectedProd);
+  for (const key of PROD_KEYS) {
+    if (prod[key] !== undefined) continue;
+    if (staticSite && key !== "cloud") continue;
+    return { kind: "question", question: { key, prompt: PROD_PROMPT[key], default: PROD_DEFAULTS[key], options: prodOptions(key), ...(key === "compliance" || key === "cloud" ? { freeText: true } : {}) } };
+  }
   if (!a.board) {
     const can = owner?.canCreateBoard ?? false;
     return {
@@ -300,6 +312,15 @@ export function validateSetupAnswer(key: SetupKey, value: string, a: SetupAnswer
     if (wrong.length) return `${wrong.map(extraLabel).join(", ")} belongs to another question; answer it there`;
     const bad = extrasConflicts(resolveTech(a, f), parsed.extras);
     return bad.length ? bad.join("; ") : undefined;
+  }
+  if (key === "compliance") {
+    if (value === OTHER) return "Type the rule itself, for example: ISO 27001";
+    return parseCompliance(value).error;
+  }
+  if (key === "cloud") {
+    if (q.options?.some((x) => x.value === value)) return undefined;
+    if (value === OTHER) return "Type the cloud itself, for example: DigitalOcean";
+    return CUSTOM_TECH_RE.test(value) ? undefined : "Use 2 to 60 letters, digits or . + # / _ - for the cloud name";
   }
   if ((TECH_KEYS as readonly string[]).includes(key)) {
     const k = key as TechKey;

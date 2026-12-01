@@ -1,6 +1,8 @@
 import { checkDesign, type DesignIO } from "./design.js";
 import { parseReview } from "./review.js";
 import { NONE } from "./setup.js";
+import { parseReadiness } from "./readiness.js";
+import { fullProfile, missingProductionFiles, type RepoDirs } from "./production.js";
 import type { State, StepName } from "./schemas.js";
 import { parsePlan, parseSpec } from "./spec.js";
 import { parseStories } from "./stories.js";
@@ -176,10 +178,24 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
     role: "reviewer",
     description:
       "Final review against the original requirement and the CLI's traceability matrix (reports/traceability.json). Every requirement is covered by a story and a passing test, or descoped by the user.",
-    outputs: (b) => [`${b}/reviews/review-final.json`],
-    validate: (io, b) => {
+    outputs: (b) => [`${b}/reviews/review-final.json`, `${b}/reports/readiness.json`],
+    validate: (io, b, state) => {
       const spec = specOf(io, b);
       const text = io.read(`${b}/reviews/review-final.json`);
+      // pre-handover: the files a production app ships must exist before the build can finish
+      const fileErrors = missingProductionFiles(
+        io,
+        (state.setup["repos"] ?? {}) as RepoDirs,
+        fullProfile({
+          scale: String(state.setup["scale"] ?? ""),
+          tenancy: String(state.setup["tenancy"] ?? ""),
+          compliance: String(state.setup["compliance"] ?? ""),
+          cloud: String(state.setup["cloud"] ?? ""),
+        }),
+        { staticSite: state.setup["backend"] === NONE },
+      ).map((e) => `production file check: ${e}`);
+      const readinessText = io.read(`${b}/reports/readiness.json`);
+      const readinessErrors = readinessText === undefined ? [] : parseReadiness(readinessText).errors.map((e) => `readiness.json: ${e}`);
       const matrix = io.read(`${b}/reports/traceability.json`);
       if (!spec || text === undefined) return [];
       if (matrix === undefined) return ["reports/traceability.json is missing: run `mvpb test final` first, it writes the matrix"];
@@ -200,7 +216,8 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
         errors.push(`the traceability matrix still has requirements without a passing test (${missing.join(", ")}), so the verdict cannot be a pass`);
       }
       // a requirement the user descoped must be reported as descoped, never as covered
-      return errors;
+      // a failing review is how problems go back to the coder, so only a pass has to meet the gate
+      return verdict === "fail" ? errors : [...errors, ...readinessErrors, ...fileErrors];
     },
   },
   handover: {

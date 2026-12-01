@@ -331,7 +331,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
         process.exitCode = 1;
         return;
       }
-      const r = await applySetup({ root: ctx.root, engine, provider, store: s.store, ...(facts.detected ? { detected: facts.detected } : {}), ...(facts.detectedExtras ? { detectedExtras: facts.detectedExtras } : {}), ...(s.git ? { git: s.git } : {}) });
+      const r = await applySetup({ root: ctx.root, engine, provider, store: s.store, ...(facts.detected ? { detected: facts.detected } : {}), ...(facts.detectedExtras ? { detectedExtras: facts.detectedExtras } : {}), ...(facts.detectedProd ? { detectedProd: facts.detectedProd } : {}), ...(s.git ? { git: s.git } : {}) });
       const done = await engine.done("setup");
       const unprotected = Object.entries(r.protection)
         .filter(([, pr]) => !pr.protected)

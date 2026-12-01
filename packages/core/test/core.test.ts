@@ -265,6 +265,7 @@ describe("engine", () => {
     await e.done("final-testing");
     expect(e.status().percent).toBeLessThan(100);
     files.add("spec/reviews/review-final.json");
+    files.add("spec/reports/readiness.json");
     await e.done("final-review");
     expect(e.status().percent).toBe(100);
     // the handover is the CLI's job: the agent cannot finish the build by saying so

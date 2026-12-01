@@ -1,0 +1,199 @@
+/**
+ * Production profile: expected scale, tenancy, compliance and cloud. The answers decide which
+ * advanced items are mandatory (see profileRules), and the pre-handover check (missingProductionFiles)
+ * verifies the files every production app must ship. Pure: no filesystem, no network.
+ */
+import { CUSTOM_TECH_RE, NONE, OTHER } from "./tech.js";
+
+export const PROD_KEYS = ["scale", "tenancy", "compliance", "cloud"] as const;
+export type ProdKey = (typeof PROD_KEYS)[number];
+
+export interface ProdOption {
+  value: string;
+  label: string;
+}
+
+export const SCALES: readonly ProdOption[] = [
+  { value: "small", label: "Small: up to about 1,000 users, steady traffic" },
+  { value: "growth", label: "Growth: up to about 100,000 users, traffic spikes expected" },
+  { value: "large", label: "Large: hundreds of thousands to millions of users, always on" },
+];
+export const TENANCIES: readonly ProdOption[] = [
+  { value: "single", label: "Single tenant: one organisation's data, or individual users" },
+  { value: "multi", label: "Multi-tenant SaaS: many organisations, each isolated from the others" },
+];
+export const COMPLIANCES: readonly ProdOption[] = [
+  { value: NONE, label: "None" },
+  { value: "gdpr", label: "GDPR (EU personal data)" },
+  { value: "hipaa", label: "HIPAA (US health data)" },
+  { value: "soc2", label: "SOC 2 (customer security audits)" },
+  { value: "pci", label: "PCI DSS (card payments)" },
+];
+export const CLOUDS: readonly ProdOption[] = [
+  { value: "azure", label: "Microsoft Azure" },
+  { value: "aws", label: "Amazon Web Services" },
+  { value: "gcp", label: "Google Cloud" },
+  { value: "self-hosted", label: "Self-hosted: Docker or Kubernetes on your own servers" },
+];
+
+export const PROD_DEFAULTS: Record<ProdKey, string> = { scale: "small", tenancy: "single", compliance: NONE, cloud: "azure" };
+
+export const PROD_PROMPT: Record<ProdKey, string> = {
+  scale: "How many users should this handle? This decides queues, caching, autoscaling and load testing.",
+  tenancy: "Is this multi-tenant (many organisations, each isolated), or single tenant?",
+  compliance: "Which compliance rules apply (several can be separated by commas)? Or none.",
+  cloud: "Which cloud will it run on? This decides the infrastructure-as-code tool and deployment files.",
+};
+
+export const prodOptions = (key: ProdKey): ProdOption[] => {
+  const base = key === "scale" ? SCALES : key === "tenancy" ? TENANCIES : key === "compliance" ? COMPLIANCES : CLOUDS;
+  return key === "scale" || key === "tenancy" ? [...base] : [...base, { value: OTHER, label: "Something else: type the name" }];
+};
+
+export type ProdProfile = Record<ProdKey, string>;
+
+/** What the requirement names, so those questions are skipped. Only unambiguous words count. */
+export function detectProduction(requirement: string): Partial<ProdProfile> {
+  const t = requirement.toLowerCase();
+  const out: Partial<ProdProfile> = {};
+  if (/\bmulti[- ]?tenan(t|cy)\b/.test(t)) out.tenancy = "multi";
+  const comp = [
+    /\bgdpr\b/.test(t) && "gdpr",
+    /\bhipaa\b/.test(t) && "hipaa",
+    /\bsoc ?2\b/.test(t) && "soc2",
+    /\bpci([- ]?dss)?\b/.test(t) && "pci",
+  ].filter(Boolean) as string[];
+  if (comp.length > 0) out.compliance = comp.join(",");
+  if (/\bazure\b/.test(t)) out.cloud = "azure";
+  else if (/\baws\b|\bamazon web services\b/.test(t)) out.cloud = "aws";
+  else if (/\b(gcp|google cloud)\b/.test(t)) out.cloud = "gcp";
+  if (/\b(millions? of users|million users)\b/.test(t)) out.scale = "large";
+  return out;
+}
+
+/** Parse a compliance answer: "none", "gdpr, hipaa" or typed text. */
+export function parseCompliance(text: string): { values: string[]; error?: string } {
+  const parts = text.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
+  if (parts.length === 0 || (parts.length === 1 && parts[0]!.toLowerCase() === NONE)) return { values: [] };
+  const values: string[] = [];
+  for (const p of parts) {
+    if (!CUSTOM_TECH_RE.test(p)) return { values: [], error: `"${p}" is not a usable name. Use 2 to 60 letters, digits or . + # / _ -` };
+    const v = p.toLowerCase().replace(/[\s-]/g, "");
+    const known = COMPLIANCES.find((c) => c.value === v)?.value ?? p;
+    if (!values.includes(known)) values.push(known);
+  }
+  return { values };
+}
+
+export function resolveProduction(answers: Partial<Record<ProdKey, string>>, detected: Partial<ProdProfile> | undefined): Partial<ProdProfile> {
+  const out: Partial<ProdProfile> = {};
+  for (const k of PROD_KEYS) {
+    const v = answers[k] ?? detected?.[k];
+    if (v) out[k] = v;
+  }
+  return out;
+}
+
+/** The profile with defaults filled in, for a build that has finished setup. */
+export const fullProfile = (p: Partial<ProdProfile>): ProdProfile => {
+  const out = { ...PROD_DEFAULTS };
+  for (const k of PROD_KEYS) if (p[k]) out[k] = p[k]!;
+  return out;
+};
+
+const IAC: Record<string, string> = {
+  azure: "Bicep (infra/*.bicep) deployed from GitHub Actions with OIDC, no stored cloud keys",
+  aws: "Terraform or AWS CDK in infra/, deployed from GitHub Actions with OIDC, no stored cloud keys",
+  gcp: "Terraform in infra/, deployed from GitHub Actions with workload identity, no stored cloud keys",
+  "self-hosted": "Kubernetes manifests or a Helm chart in infra/, plus the docker-compose file for single-host runs",
+};
+
+/**
+ * The mandatory items this profile adds on top of the baseline in the production standards.
+ * One line each; the agent builds them, the reviewer checks them, the CLI lists them in the handover.
+ */
+export function profileRules(p: ProdProfile, opts: { staticSite?: boolean } = {}): string[] {
+  const out: string[] = [];
+  out.push(`Cloud ${p.cloud}: infrastructure as code with ${IAC[p.cloud] ?? `the tool that is standard for ${p.cloud}`}; document the deploy and rollback in docs/runbook.md.`);
+  if (opts.staticSite) {
+    out.push("Static site: deploy to a CDN-backed static host, long-cache hashed assets, security headers set at the host.");
+    return out;
+  }
+  if (p.scale === "small") out.push("Scale small: one app instance behind the platform load balancer is enough; still stateless, with health checks and backups.");
+  if (p.scale === "growth" || p.scale === "large") {
+    out.push("Scale " + p.scale + ": stateless instances with autoscaling rules in infra/; a job queue with retries and a dead-letter store for slow or retried work; a shared cache (Redis or the cloud's own) with explicit expiry for hot reads; database connection pooling; a CDN for assets; a k6 load test with thresholds (p95 latency, error rate) in docs/production-readiness.md.");
+  }
+  if (p.scale === "large") {
+    out.push("Scale large: a multi-region plan in docs/multi-region.md (data replication, failover, traffic routing); read replicas or partitioning for the largest tables; edge rate limiting; canary or blue-green deploys with automatic rollback; a chaos or failure-injection test plan.");
+  }
+  if (p.tenancy === "multi") {
+    out.push("Multi-tenant: a tenant id on every tenant-owned row, enforced in the data layer (row-level security where the database supports it); organisation roles and invitations; per-tenant rate limits; tenant id in every log line and audit entry; a test proving one tenant can never read or write another's data.");
+  }
+  const compliance = parseCompliance(p.compliance).values;
+  for (const c of compliance) {
+    if (c === "gdpr") out.push("GDPR: data export and account-deletion endpoints, a retention period per data type, consent records, no personal data in logs, a documented list of processors (docs/compliance.md).");
+    else if (c === "hipaa") out.push("HIPAA: encryption at rest and in transit for all health data, an audit entry for every read or write of it, minimum-necessary access by role, no health data in logs or error reports, a cloud region and plan that sign a BAA (docs/compliance.md).");
+    else if (c === "soc2") out.push("SOC 2: audit logs that cannot be edited, access through roles with a documented review, all changes through reviewed pull requests, a tested backup restore, an incident process in docs/runbook.md (docs/compliance.md).");
+    else if (c === "pci") out.push("PCI DSS: never store, log or touch card numbers; use the payment provider's hosted fields or checkout so the app stays in the lightest scope (SAQ A); webhooks verified by signature (docs/compliance.md).");
+    else out.push(`Compliance ${c}: read its current official requirements, list how each applies in docs/compliance.md, and build the controls it needs.`);
+  }
+  return out;
+}
+
+/** Markdown the agents read: the profile and its mandatory items. Written next to the spec at setup. */
+export function profileMarkdown(p: ProdProfile, opts: { staticSite?: boolean } = {}): string {
+  return [
+    "# Production profile",
+    "",
+    "Chosen at setup. The items below are mandatory on top of the production standards; the reviewer checks each one and the CLI refuses to hand over until they are done.",
+    "",
+    `- Expected scale: ${p.scale}`,
+    `- Tenancy: ${p.tenancy}`,
+    `- Compliance: ${p.compliance}`,
+    `- Cloud: ${p.cloud}`,
+    "",
+    "## Mandatory for this profile",
+    ...profileRules(p, opts).map((r) => `- ${r}`),
+    "",
+  ].join("\n");
+}
+
+export interface FileIo {
+  read(path: string): string | undefined;
+  list(dir: string): string[];
+}
+
+export interface RepoDirs {
+  main?: { dir: string };
+  spec?: { dir: string };
+  web?: { dir: string };
+  api?: { dir: string };
+}
+
+/**
+ * Pre-handover check: the files a production app must ship. Returns one message per missing file.
+ * Looks in the repos recorded at setup; the server code repo (main or api) needs a Dockerfile and
+ * infra/, every code repo needs a CI workflow, and the primary repo needs the docs.
+ */
+export function missingProductionFiles(io: FileIo, repos: RepoDirs, profile: ProdProfile, opts: { staticSite?: boolean } = {}): string[] {
+  const out: string[] = [];
+  const code = [repos.main, repos.web, repos.api].filter((r): r is { dir: string } => !!r);
+  const server = repos.api ?? repos.main;
+  const primary = repos.spec ?? repos.main;
+  if (!primary || code.length === 0) return ["setup did not record the repos, so the files cannot be checked"];
+  for (const r of code) {
+    if (io.list(`${r.dir}/.github/workflows`).filter((f) => /\.ya?ml$/.test(f)).length === 0) out.push(`${r.dir}/.github/workflows: no CI workflow (needs lint, typecheck, tests and the build)`);
+  }
+  if (server) {
+    if (!opts.staticSite && io.read(`${server.dir}/Dockerfile`) === undefined) out.push(`${server.dir}/Dockerfile: missing (multi-stage, non-root, health check)`);
+    if (io.list(`${server.dir}/infra`).length === 0) out.push(`${server.dir}/infra/: no infrastructure as code for ${profile.cloud}`);
+    if (!opts.staticSite && io.read(`${server.dir}/docker-compose.yml`) === undefined && io.read(`${server.dir}/docker-compose.yaml`) === undefined && io.read(`${server.dir}/compose.yaml`) === undefined) {
+      out.push(`${server.dir}/docker-compose.yml: missing (local run with the database)`);
+    }
+  }
+  const docs = ["runbook.md", "production-readiness.md"];
+  if (parseCompliance(profile.compliance).values.length > 0) docs.push("compliance.md");
+  if (!opts.staticSite && profile.scale === "large") docs.push("multi-region.md");
+  for (const d of docs) if (io.read(`${primary.dir}/docs/${d}`) === undefined) out.push(`${primary.dir}/docs/${d}: missing`);
+  return out;
+}

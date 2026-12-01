@@ -57,6 +57,10 @@ describe("setup questions", () => {
       styling: "none",
       state: "none",
       auth: "none",
+      scale: "small",
+      tenancy: "single",
+      compliance: "none",
+      cloud: "azure",
       board: "yes",
     });
     expect(nextSetup(a, facts()).kind).toBe("ready");
@@ -72,7 +76,7 @@ describe("setup questions", () => {
       keys.push(n.question.key);
       a[n.question.key] = n.question.default;
     }
-    expect(keys).toEqual(["platform", "name", "owner", "repoMode", "layout", "frontend", "backend", "database", "orm", "ui", "styling", "state", "auth", "board"]);
+    expect(keys).toEqual(["platform", "name", "owner", "repoMode", "layout", "frontend", "backend", "database", "orm", "ui", "styling", "state", "auth", "scale", "tenancy", "compliance", "cloud", "board"]);
   });
 
   test("Azure DevOps is listed but cannot be chosen yet", () => {
@@ -187,7 +191,7 @@ describe("technology choice", () => {
       asked.push(n.question.key);
       b[n.question.key] = n.question.default;
     }
-    expect(asked).toEqual(["ui", "styling", "state"]);
+    expect(asked).toEqual(["ui", "styling", "state", "cloud"]); // a static site has no users' data: only the cloud is asked
   });
 
   test("a site with no backend is one repo: with separate repos it cannot be chosen", () => {
@@ -260,7 +264,7 @@ describe("extra technology (ORM, UI library, ...)", () => {
       asked.push(n.question.key);
       a[n.question.key] = n.question.default;
     }
-    expect(asked).toEqual(["styling", "state", "auth"]); // orm and ui came from the requirement
+    expect(asked).toEqual(["styling", "state", "auth", "scale", "tenancy", "compliance", "cloud"]); // orm and ui came from the requirement
     expect(resolveExtras(a, f)).toEqual(["prisma", "mui"]);
   });
 

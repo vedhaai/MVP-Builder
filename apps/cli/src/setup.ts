@@ -1,11 +1,15 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   ActionLog,
   DRAFT_DIR,
   actionKey,
   detectExtras,
+  detectProduction,
   detectTech,
+  fullProfile,
+  profileMarkdown,
+  resolveProduction,
   extrasConflicts,
   resolveExtras,
   resolveTech,
@@ -34,7 +38,7 @@ import {
 import { authEnvForRemote, type GitRunner } from "./push.js";
 import { scaffoldRepos, type CiMode } from "./scaffold.js";
 
-export const SETUP_KEYS = ["platform", "name", "owner", "repoMode", "layout", "existingRepos", "frontend", "backend", "database", "orm", "ui", "styling", "state", "auth", "board"] as const;
+export const SETUP_KEYS = ["platform", "name", "owner", "repoMode", "layout", "existingRepos", "frontend", "backend", "database", "orm", "ui", "styling", "state", "auth", "scale", "tenancy", "compliance", "cloud", "board"] as const;
 
 export function answersFrom(setup: Record<string, unknown>): SetupAnswers {
   const out: SetupAnswers = {};
@@ -54,6 +58,12 @@ export function detectedExtrasFrom(root: string, base: string): string[] {
   return existsSync(p) ? detectExtras(readFileSync(p, "utf8")) : [];
 }
 
+/** Production answers the requirement names (cloud, compliance, multi-tenant, scale); used without asking. */
+export function detectedProdFrom(root: string, base: string): ReturnType<typeof detectProduction> {
+  const p = join(root, base, "requirement.md");
+  return existsSync(p) ? detectProduction(readFileSync(p, "utf8")) : {};
+}
+
 export function productNameFrom(root: string, base: string): string {
   const p = join(root, base, "product-spec.json");
   if (!existsSync(p)) return "my-mvp";
@@ -70,15 +80,16 @@ export async function gatherFacts(
   const productName = productNameFrom(root, base);
   const detected = detectedTechFrom(root, base);
   const detectedExtras = detectedExtrasFrom(root, base);
+  const detectedProd = detectedProdFrom(root, base);
   const token = await store.get("github");
-  if (!token) return { facts: { productName, detected, detectedExtras, signedIn: false, owners: [] } };
+  if (!token) return { facts: { productName, detected, detectedExtras, detectedProd, signedIn: false, owners: [] } };
   const provider = providerFor(token);
   const owners: OwnerFact[] = [];
   for (const o of await provider.listOwners()) {
     const [repo, board] = await Promise.all([provider.canCreateRepo(o.login), provider.canCreateBoard(o.login)]);
     owners.push({ login: o.login, type: o.type, canCreateRepo: repo.ok, canCreateBoard: board.ok });
   }
-  return { facts: { productName, detected, detectedExtras, signedIn: true, owners }, provider };
+  return { facts: { productName, detected, detectedExtras, detectedProd, signedIn: true, owners }, provider };
 }
 
 export interface ApplyResult {
@@ -99,6 +110,7 @@ export async function applySetup(opts: {
   /** What the requirement names (see detectedTechFrom); answers the user gave win over it. */
   detected?: DetectedTech;
   detectedExtras?: string[];
+  detectedProd?: ReturnType<typeof detectProduction>;
   git?: GitRunner;
 }): Promise<ApplyResult> {
   const { root, engine, provider, store } = opts;
@@ -112,6 +124,7 @@ export async function applySetup(opts: {
   for (const k of ["frontend", "backend", "database"] as const) {
     if (!tech[k]) throw new Error(`Setup is incomplete: missing ${k}. Run mvpb setup next.`);
   }
+  const profile = fullProfile(resolveProduction(a, opts.detectedProd));
   const extras = resolveExtras(a, { detectedExtras: opts.detectedExtras ?? [] });
   const warnings = extrasConflicts(tech, extras);
   const { owner, name, layout, repoMode } = a as Required<Pick<SetupAnswers, "owner" | "name" | "layout" | "repoMode">>;
@@ -174,6 +187,9 @@ export async function applySetup(opts: {
     mkdirSync(target, { recursive: true });
     cpSync(draft, target, { recursive: true });
   }
+  // the agents read this: the scale, tenancy, compliance and cloud answers and what they make mandatory
+  mkdirSync(target, { recursive: true });
+  writeFileSync(join(target, "production-profile.md"), profileMarkdown(profile, { staticSite: tech.backend === "none" }));
   const productTitle = productNameFrom(root, DRAFT_DIR) === "my-mvp" ? name : productNameFrom(root, DRAFT_DIR);
   // Scaffold the template into each repo, push main, protect it. Drafts are already in openspec/.
   const ciMode: CiMode = state.setup["ciMode"] === "mvpb-checks" ? "mvpb-checks" : "actions";
@@ -199,6 +215,10 @@ export async function applySetup(opts: {
     backend: tech.backend,
     database: tech.database,
     extras: extras.join(","),
+    scale: profile.scale,
+    tenancy: profile.tenancy,
+    compliance: profile.compliance,
+    cloud: profile.cloud,
     stack: stackLabel(tech),
     ciMode,
     protection: result.protection,

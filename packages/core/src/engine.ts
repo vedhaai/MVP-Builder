@@ -418,6 +418,8 @@ export class Engine {
     const round = (next.reviewRounds["final"] ?? 0) + 1;
     next.reviewRounds["final"] = round;
     this.ports.moveFile?.(path, `${base}/reviews/review-final.round-${round}.json`);
+    // the readiness report belongs to this round too; the next review writes a fresh one
+    if (this.ports.fileExists(`${base}/reports/readiness.json`)) this.ports.moveFile?.(`${base}/reports/readiness.json`, `${base}/reports/readiness.round-${round}.json`);
     const findings = review.findings ?? [];
     const issues = findings.filter((f) => f.severity !== "minor").map((f) => `${f.severity}: ${f.message}`);
     if (round >= MAX_REVIEW_ROUNDS) {

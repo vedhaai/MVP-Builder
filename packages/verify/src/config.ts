@@ -49,3 +49,6 @@ export function parseMvpbConfig(text: string): { config?: MvpbConfig; errors: st
     ? { config: r.data, errors: [] }
     : { errors: r.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`) };
 }
+
+/** The JSON Schema agents write mvpb.json against (`mvpb schema mvpb`). Input side: commands may be plain strings. */
+export const mvpbJsonSchema = () => z.toJSONSchema(MvpbConfig, { io: "input" });

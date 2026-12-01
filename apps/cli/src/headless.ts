@@ -27,6 +27,7 @@ export const GEMINI_ALLOWED_TOOLS = [
   "read_file", "write_file", "replace", "glob", "search_file_content", "list_directory",
   "run_shell_command(mvpb)", "run_shell_command(git)", "run_shell_command(pnpm)", "run_shell_command(npm)",
   "run_shell_command(npx)", "run_shell_command(node)", "run_shell_command(ls)", "run_shell_command(mkdir)", "run_shell_command(cat)",
+  ...["python", "python3", "pip", "pytest", "uv", "dotnet", "go", "cargo", "mvn", "gradle", "bundle", "rails", "composer", "php", "docker", "yarn", "bun"].map((c) => `run_shell_command(${c})`),
 ];
 
 export function geminiArgs(prompt: string): string[] {

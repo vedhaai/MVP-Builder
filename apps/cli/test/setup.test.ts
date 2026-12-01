@@ -194,19 +194,21 @@ describe("setup", () => {
   });
 
 
-  test("scaffold: the template is committed once and pushed to main, with openspec files included", async () => {
+  test("bootstrap: only a README and .gitignore are committed once and pushed to main, with openspec files included", async () => {
     await run("setup", "defaults");
     await run("setup", "apply");
     const repo = join(root, "team-task-tracker");
-    for (const f of ["apps/api/src/app.ts", "apps/web/src/pages/Home.tsx", "mvpb.json", "pnpm-lock.yaml", ".gitignore", ".github/workflows/ci.yml", "openspec/plan.json"]) {
-      expect(existsSync(join(repo, f)), f).toBe(true);
-    }
-    expect(readFileSync(join(repo, "apps/web/src/pages/Home.tsx"), "utf8")).toContain("Team Task Tracker</h1>");
-    const log = execFileSync("git", ["-C", repo, "log", "--format=%s"], { encoding: "utf8" }).trim().split("\n");
-    expect(log).toEqual(["chore: scaffold from react-node-postgres template"]);
+    for (const f of ["README.md", ".gitignore", "openspec/plan.json"]) expect(existsSync(join(repo, f)), f).toBe(true);
+    // no technology-specific files: the coding agent scaffolds those in the first story
+    for (const f of ["package.json", "mvpb.json", "apps", ".github"]) expect(existsSync(join(repo, f)), f).toBe(false);
+    const readme = readFileSync(join(repo, "README.md"), "utf8");
+    expect(readme).toContain("Frontend: react");
+    expect(readme).toContain("Backend: node-express");
+    expect(readme).toContain("Database: postgres");
+    const log = execFileSync("git", ["-C", repo, "log", "--format=%s"], { encoding: "utf8" }).trim().split(String.fromCharCode(10));
+    expect(log).toEqual(["chore: bootstrap repository (react, node-express, postgres)"]);
     const tracked = execFileSync("git", ["-C", repo, "ls-files"], { encoding: "utf8" });
     expect(tracked).toContain("openspec/product-spec.json");
-    expect(tracked).not.toContain("node_modules");
     expect(pushCalls).toHaveLength(1);
     expect(pushCalls[0]!.args).toEqual(["push", "-u", "origin", "main"]);
     expect((await provider.getRepo("alice", "team-task-tracker"))?.empty).toBe(false);
@@ -227,8 +229,8 @@ describe("setup", () => {
     await run("setup", "answer", "layout", "separate");
     await run("setup", "defaults");
     await run("setup", "apply");
-    expect(existsSync(join(root, "shop-api/migrations/001_init.sql"))).toBe(true);
-    expect(existsSync(join(root, "shop-web/e2e/support.ts"))).toBe(true);
+    expect(existsSync(join(root, "shop-api/README.md"))).toBe(true);
+    expect(existsSync(join(root, "shop-web/.gitignore"))).toBe(true);
     expect(existsSync(join(root, "shop-spec/openspec/plan.json"))).toBe(true);
     expect(readFileSync(join(root, "shop-web/README.md"), "utf8")).toContain("https://github.com/alice/shop-spec");
     expect(pushCalls).toHaveLength(3);
@@ -237,42 +239,53 @@ describe("setup", () => {
     expect(provider.protectedRepos.get("alice/shop-api")).toEqual(["checks"]);
   });
 
-  test("a requirement for a static website suggests the static stack, and setup scaffolds a site with no API", async () => {
-    put(root, `${DRAFT}/requirement.md`, "Build a static website for my bakery.");
-    await run("setup", "next", "--json");
-    await run("setup", "answer", "platform", "github");
-    await run("setup", "answer", "name", "bakery");
-    await run("setup", "answer", "owner", "alice");
-    await run("setup", "answer", "repoMode", "create-new");
-    await run("setup", "answer", "layout", "monorepo");
+  test("a requirement that names the technology is used without asking", async () => {
+    put(root, `${DRAFT}/requirement.md`, "Build a task tracker with a Vue frontend, a Django API and MongoDB.");
+    for (const [k, v] of [["platform", "github"], ["name", "tracker"], ["owner", "alice"], ["repoMode", "create-new"], ["layout", "monorepo"]] as const) {
+      await run("setup", k === "platform" ? "next" : "answer", ...(k === "platform" ? [] : [k, v]));
+      if (k === "platform") await run("setup", "answer", k, v);
+    }
     lines = [];
     await run("setup", "next", "--json");
-    const q = JSON.parse(all()) as { question: { key: string; default: string } };
-    expect(q.question).toMatchObject({ key: "stack", default: "react-static" });
-
+    expect(JSON.parse(all())).toMatchObject({ kind: "question", question: { key: "orm" } });
     await run("setup", "defaults");
     await run("setup", "apply");
-    expect(loadState(root).setup["stack"]).toBe("react-static");
-    expect(existsSync(join(root, "bakery/src/pages/Home.tsx"))).toBe(true);
-    expect(existsSync(join(root, "bakery/apps"))).toBe(false);
-    expect(existsSync(join(root, "bakery/docker-compose.yml"))).toBe(false);
-    expect(JSON.parse(readFileSync(join(root, "bakery/mvpb.json"), "utf8")).services).toBeUndefined();
-    expect(provider.protectedRepos.get("alice/bakery")).toEqual(["checks"]);
+    expect(loadState(root).setup).toMatchObject({ frontend: "vue", backend: "django", database: "mongodb", stack: "vue+django+mongodb" });
+    expect(readFileSync(join(root, "tracker/README.md"), "utf8")).toContain("Backend: django");
   });
 
-  test("static website with separate repos is refused", async () => {
+  test("with nothing named, the user is asked for the frontend, backend and database, and can type their own", async () => {
+    put(root, `${DRAFT}/requirement.md`, "A team task tracker where users sign in.");
+    for (const [k, v] of [["platform", "github"], ["name", "tracker"], ["owner", "alice"], ["repoMode", "create-new"], ["layout", "monorepo"]] as const) {
+      await run("setup", "answer", k, v);
+    }
+    lines = [];
+    await run("setup", "next", "--json");
+    const q = JSON.parse(all()) as { question: { key: string; default: string; options: { value: string }[] } };
+    expect(q.question).toMatchObject({ key: "frontend", default: "react" });
+    expect(q.question.options.map((o) => o.value)).toContain("other");
+    await run("setup", "answer", "frontend", "Qwik");
+    await run("setup", "answer", "backend", "Elixir Phoenix");
+    await run("setup", "answer", "database", "Cassandra");
+    await run("setup", "defaults");
+    await run("setup", "apply");
+    expect(loadState(root).setup).toMatchObject({ frontend: "Qwik", backend: "Elixir Phoenix", database: "Cassandra" });
+  });
+
+  test("a static site (no backend, no database) is one repo; with separate repos the backend is asked", async () => {
     put(root, `${DRAFT}/requirement.md`, "Build a static website for my bakery.");
     for (const [k, v] of [["platform", "github"], ["name", "bakery"], ["owner", "alice"], ["repoMode", "create-new"], ["layout", "separate"]] as const) {
       await run("setup", "answer", k, v);
     }
     lines = [];
     process.exitCode = undefined;
-    await run("setup", "answer", "stack", "react-static");
+    await run("setup", "answer", "frontend", "react");
+    await run("setup", "answer", "backend", "none");
     expect(all()).toContain("lives in one repo");
     expect(process.exitCode).toBeDefined();
     process.exitCode = undefined;
     await run("setup", "defaults");
-    expect(loadState(root).setup["stack"]).toBe("react-node-postgres");
+    expect(loadState(root).setup["backend"]).toBe("node-express");
   });
 
   test("when the plan cannot protect main, setup says so loudly and records it", async () => {
@@ -304,5 +317,60 @@ describe("setup", () => {
     expect(all()).not.toContain(TOKEN);
     expect(readFileSync(join(root, "team-task-tracker/.git/config"), "utf8")).not.toContain(TOKEN);
     expect(cloneCalls.every((c) => !c.join(" ").includes(TOKEN))).toBe(true);
+  });
+});
+
+describe("extras at setup", () => {
+  test("libraries named in the requirement reach the state and the README, and their questions are skipped", async () => {
+    put(root, `${DRAFT}/requirement.md`, "A task tracker in React with Node and Postgres. Use Prisma as the ORM and MUI for the UI.");
+    for (const [k, v] of [["platform", "github"], ["name", "tracker"], ["owner", "alice"], ["repoMode", "create-new"], ["layout", "monorepo"]] as const) {
+      await run("setup", "answer", k, v);
+    }
+    lines = [];
+    await run("setup", "next", "--json");
+    expect(JSON.parse(all())).toMatchObject({ kind: "question", question: { key: "backend" } }); // React and Postgres were named
+    await run("setup", "defaults");
+    await run("setup", "apply");
+    expect(loadState(root).setup["extras"]).toBe("prisma,mui");
+    expect(readFileSync(join(root, "tracker/README.md"), "utf8")).toContain("Also use: prisma, mui");
+  });
+
+  test("each library category is asked on its own, with fitting options, and typed answers are recorded", async () => {
+    for (const [k, v] of [["platform", "github"], ["name", "tracker"], ["owner", "alice"], ["repoMode", "create-new"], ["layout", "monorepo"], ["frontend", "react"], ["backend", "node-express"], ["database", "postgres"]] as const) {
+      await run("setup", "answer", k, v);
+    }
+    lines = [];
+    await run("setup", "next", "--json");
+    const q = JSON.parse(all()) as { question: { key: string; default: string; options: { value: string }[] } };
+    expect(q.question).toMatchObject({ key: "orm", default: "none" });
+    expect(q.question.options.map((o) => o.value)).toEqual(expect.arrayContaining(["none", "prisma", "other"]));
+    await run("setup", "answer", "orm", "Prisma");
+    await run("setup", "answer", "ui", "MUI");
+    await run("setup", "answer", "styling", "none");
+    await run("setup", "answer", "state", "Zustand, Zod");
+    await run("setup", "defaults");
+    await run("setup", "apply");
+    expect(loadState(root).setup["extras"]).toBe("prisma,mui,zustand,Zod");
+  });
+
+  test("a library that clashes with the chosen technology is rejected when typed", async () => {
+    for (const [k, v] of [["platform", "github"], ["name", "tracker"], ["owner", "alice"], ["repoMode", "create-new"], ["layout", "monorepo"], ["frontend", "vue"], ["backend", "django"], ["database", "postgres"]] as const) {
+      await run("setup", "answer", k, v);
+    }
+    lines = [];
+    process.exitCode = undefined;
+    await run("setup", "answer", "orm", "prisma");
+    expect(all()).toContain("does not work with backend");
+    expect(process.exitCode).toBeDefined();
+    process.exitCode = undefined;
+  });
+
+  test("a clash in the requirement itself does not stop the build: it is warned about", async () => {
+    put(root, `${DRAFT}/requirement.md`, "Vue frontend, Django API, Postgres, with Prisma.");
+    await run("setup", "defaults");
+    lines = [];
+    await run("setup", "apply");
+    expect(all()).toContain("WARNING: Prisma (ORM) does not work with backend");
+    expect(loadState(root).setup["extras"]).toBe("prisma");
   });
 });

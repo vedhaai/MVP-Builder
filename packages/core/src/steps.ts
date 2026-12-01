@@ -1,6 +1,6 @@
 import { checkDesign, type DesignIO } from "./design.js";
 import { parseReview } from "./review.js";
-import { STATIC_STACK } from "./setup.js";
+import { NONE } from "./setup.js";
 import type { State, StepName } from "./schemas.js";
 import { parsePlan, parseSpec } from "./spec.js";
 import { parseStories } from "./stories.js";
@@ -94,7 +94,7 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
     description: "Ask the setup questions with `mvpb setup next`, record answers with `mvpb setup answer`, then `mvpb setup apply`.",
     outputs: none,
     requires: (s) =>
-      ["platform", "layout", "stack", "openspecDir"].filter((k) => s.setup[k] === undefined),
+      ["platform", "layout", "frontend", "backend", "database", "openspecDir"].filter((k) => s.setup[k] === undefined),
   },
   design: {
     step: "design",
@@ -103,7 +103,7 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
     outputs: (b) => DESIGN_FILES.map((f) => `${b}/${f}`),
     validate: (io, b, state) => {
       const spec = specOf(io, b);
-      return spec ? checkDesign(spec, io, b, { staticSite: state.setup["stack"] === STATIC_STACK }).errors : ["product-spec.json is invalid"];
+      return spec ? checkDesign(spec, io, b, { staticSite: state.setup["backend"] === NONE }).errors : ["product-spec.json is invalid"];
     },
   },
   "plan-review": {

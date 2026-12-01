@@ -4,36 +4,13 @@
  * what is offered, and what the default is.
  */
 
-export const STACKS = [
-  { id: "react-node-postgres", label: "Full-stack app: React + TypeScript + Node (Express) + Postgres" },
-  { id: "react-django-postgres", label: "Full-stack app: React + TypeScript + Django (Python) + Postgres" },
-  { id: "react-static", label: "Static website: React pages, no backend or database" },
-] as const;
+import { CATALOG, CUSTOM_TECH_RE, DEFAULT_TECH, NONE, OTHER, TECH_KEYS, isKnownTech, type DetectedTech, type TechKey } from "./tech.js";
 
-export const STATIC_STACK = "react-static";
-export const DJANGO_STACK = "react-django-postgres";
+export * from "./tech.js";
+export * from "./extras.js";
+import { EXTRAS, EXTRA_KEYS, extraLabel, extrasConflicts, parseExtras, type ExtraKey } from "./extras.js";
 
-/**
- * Guess the stack from the user's own words. Only a clear ask for a static site, landing page or
- * similar brochure-style site picks the static stack. Naming Django or Python picks the Django
- * stack. Anything else that needs accounts, stored data or an API (or that never mentions a
- * website) stays on the Node (Express) full-stack default.
- */
-export function detectStack(requirement: string): string {
-  const t = requirement.toLowerCase();
-  const staticAsk =
-    /\bstatic\s+(web\s*site|web\s*page|site|page|html)/.test(t) ||
-    /\b(landing\s+page|brochure\s+site|portfolio\s+(web\s*)?site|marketing\s+(web\s*)?site|one[- ]page\s+(web\s*)?site|single[- ]page\s+(web\s*)?site)\b/.test(t) ||
-    /\b(no|without)\s+(a\s+)?(backend|back-end|server|database|api)\b/.test(t);
-  const dynamicAsk =
-    /\b(log\s?in|sign\s?(in|up)|accounts?|authentication|database|dashboard|admin|checkout|payments?|real[- ]time|crud)\b/.test(t) &&
-    !/\b(no|without)\s+(a\s+)?(backend|back-end|server|database|api)\b/.test(t) &&
-    !/\bstatic\s+(web\s*site|web\s*page|site|page|html)/.test(t);
-  if (staticAsk && !dynamicAsk) return STATIC_STACK;
-  return /\b(django|python)\b/.test(t) ? DJANGO_STACK : STACKS[0].id;
-}
-
-export type SetupKey = "platform" | "name" | "owner" | "repoMode" | "layout" | "existingRepos" | "stack" | "board";
+export type SetupKey = "platform" | "name" | "owner" | "repoMode" | "layout" | "existingRepos" | TechKey | ExtraKey | "board";
 export type SetupAnswers = Partial<Record<SetupKey, string>>;
 export type RepoRole = "main" | "spec" | "web" | "api";
 
@@ -46,8 +23,10 @@ export interface OwnerFact {
 
 export interface SetupFacts {
   productName: string;
-  /** Stack suggested by the requirement text (see detectStack); the user can still choose. */
-  suggestedStack?: string;
+  /** Technology the requirement names (see detectTech). Named technology is used without asking. */
+  detected?: DetectedTech;
+  /** Extra libraries the requirement names (see detectExtras); used without asking. */
+  detectedExtras?: string[];
   signedIn: boolean;
   owners: OwnerFact[];
 }
@@ -112,6 +91,91 @@ export function parseExistingRepos(text: string, layout: string): { repos?: Part
   }
   const missing = roles.filter((r) => !out[r]);
   return missing.length ? { error: `Missing: ${missing.join(", ")}. Use ${roles.map((r) => `${r}=<repo name>`).join(",")}` } : { repos: out };
+}
+
+
+const TECH_PROMPT: Record<TechKey, string> = {
+  frontend: "Which frontend technology should the web app use?",
+  backend: "Which backend technology should the API use?",
+  database: "Which database should it use?",
+};
+
+/**
+ * The technology in effect: what the user answered, else what their requirement names (used without
+ * asking). No backend means no database. Anything still undefined is asked.
+ */
+const catOf = (value: string) => EXTRAS.find((e) => e.value === value)?.category;
+
+/** What the requirement named for one category (for example the ORM), as catalog values. */
+const namedFor = (key: ExtraKey, f: Pick<SetupFacts, "detectedExtras">): string[] => (f.detectedExtras ?? []).filter((v) => catOf(v) === key);
+
+/**
+ * The extras in effect: per category, what the user answered, else what the requirement names
+ * (used without asking). Testing tools are only taken from the requirement.
+ */
+export function resolveExtras(a: SetupAnswers, f: Pick<SetupFacts, "detectedExtras">): string[] {
+  const out: string[] = [];
+  for (const key of EXTRA_KEYS) {
+    const list = a[key] !== undefined ? parseExtras(a[key]!).extras : namedFor(key, f);
+    for (const v of list) if (!out.includes(v)) out.push(v);
+  }
+  for (const v of f.detectedExtras ?? []) if (catOf(v) === "testing" && !out.includes(v)) out.push(v);
+  return out;
+}
+
+const EXTRA_PROMPT: Record<ExtraKey, string> = {
+  orm: "Which ORM or data-access library should the API use (for example Prisma)? Or none: use the framework's own.",
+  ui: "Which UI component library should the web app use (for example MUI)? Or none: build the components from the design.",
+  styling: "Which styling approach or CSS framework (for example Tailwind CSS)? Or none: plain CSS.",
+  state: "Which state-management or data-fetching library (for example Redux Toolkit or TanStack Query)? Or none.",
+  auth: "Which auth library or service (for example Passport or Auth0)? Or none: build email and password sign-in.",
+};
+
+/** Does this category apply? An ORM or auth needs a backend, and an ORM needs a database too. */
+function extraApplies(key: ExtraKey, tech: DetectedTech): boolean {
+  if (key === "orm") return tech.backend !== NONE && tech.database !== NONE;
+  if (key === "auth") return tech.backend !== NONE;
+  return true;
+}
+
+function extraQuestion(key: ExtraKey, tech: DetectedTech): Question {
+  const fits = EXTRAS.filter((e) => e.category === key && extrasConflicts(tech, [e.value]).length === 0);
+  const options: Option[] = [
+    { value: NONE, label: "None" },
+    ...fits.map((e) => ({ value: e.value, label: e.label })),
+    { value: OTHER, label: "Something else: type the name (several can be separated by commas)" },
+  ];
+  return { key, prompt: EXTRA_PROMPT[key], default: NONE, options, freeText: true };
+}
+
+export function resolveTech(a: SetupAnswers, f: Pick<SetupFacts, "detected">): DetectedTech {
+  const out: DetectedTech = {};
+  for (const key of TECH_KEYS) {
+    const named = f.detected?.[key];
+    // a static site has no API, so it lives in one repo; with separate repos the user is asked
+    const staticAsk = named === NONE && (key === "backend" || key === "database");
+    const usable = named && !(staticAsk && a.layout === "separate") ? named : undefined;
+    const v = a[key] ?? usable;
+    if (v) out[key] = v;
+  }
+  // "no database" only stands with "no backend"; with an API the user is asked
+  if (out.database === NONE && out.backend !== NONE && !a.database) delete out.database;
+  if (out.backend === NONE) out.database = NONE;
+  return out;
+}
+
+function techQuestion(key: TechKey, a: SetupAnswers, tech: DetectedTech): Question {
+  const separate = a.layout === "separate";
+  const noBackendReason = "A site with no backend has no API, so it lives in one repo: choose the monorepo layout";
+  const noDbReason = "Needs a backend; choose one first";
+  const options: Option[] = CATALOG[key].map((o) => ({
+    value: o.value,
+    label: o.label,
+    ...(key === "backend" && o.value === NONE && separate ? { disabledReason: noBackendReason } : {}),
+    ...(key === "database" && o.value === NONE && tech.backend === undefined ? { disabledReason: noDbReason } : {}),
+  }));
+  options.push({ value: OTHER, label: "Something else: type the name (for example Elixir Phoenix, or Cassandra)" });
+  return { key, prompt: TECH_PROMPT[key], default: DEFAULT_TECH[key], options, freeText: true };
 }
 
 const ownerOf = (a: SetupAnswers, f: SetupFacts) => f.owners.find((o) => o.login === a.owner);
@@ -194,24 +258,15 @@ export function nextSetup(a: SetupAnswers, f: SetupFacts): NextSetup {
       },
     };
   }
-  if (!a.stack) {
-    const suggested = STACKS.find((s) => s.id === f.suggestedStack)?.id ?? STACKS[0].id;
-    const separate = a.layout === "separate";
-    // a static website has no API, so it always lives in one repo
-    const staticOnly = "A static website has no API, so it lives in one repo: choose the monorepo layout to build one";
-    return {
-      kind: "question",
-      question: {
-        key: "stack",
-        prompt: "What are you building?",
-        default: separate && suggested === STATIC_STACK ? STACKS[0].id : suggested,
-        options: STACKS.map((o) => ({
-          value: o.id,
-          label: o.label,
-          ...(separate && o.id === STATIC_STACK ? { disabledReason: staticOnly } : {}),
-        })),
-      },
-    };
+  const tech = resolveTech(a, f);
+  for (const key of TECH_KEYS) {
+    if (tech[key]) continue;
+    return { kind: "question", question: techQuestion(key, a, tech) };
+  }
+  // extra technology, one question per category; named in the requirement means used without asking
+  for (const key of EXTRA_KEYS) {
+    if (a[key] !== undefined || namedFor(key, f).length > 0 || !extraApplies(key, tech)) continue;
+    return { kind: "question", question: extraQuestion(key, tech) };
   }
   if (!a.board) {
     const can = owner?.canCreateBoard ?? false;
@@ -237,6 +292,21 @@ export function validateSetupAnswer(key: SetupKey, value: string, a: SetupAnswer
     return next.kind === "question" ? `Not asking ${key} yet; the next question is ${next.question.key}` : `Not asking ${key} now`;
   }
   const q = next.question;
+  if ((EXTRA_KEYS as readonly string[]).includes(key)) {
+    if (value === OTHER) return "Type the name of the library itself, for example: Zod";
+    const parsed = parseExtras(value);
+    if (parsed.error) return parsed.error;
+    const wrong = parsed.extras.filter((v) => catOf(v) !== undefined && catOf(v) !== key);
+    if (wrong.length) return `${wrong.map(extraLabel).join(", ")} belongs to another question; answer it there`;
+    const bad = extrasConflicts(resolveTech(a, f), parsed.extras);
+    return bad.length ? bad.join("; ") : undefined;
+  }
+  if ((TECH_KEYS as readonly string[]).includes(key)) {
+    const k = key as TechKey;
+    if (isKnownTech(k, value)) return q.options?.find((x) => x.value === value)?.disabledReason;
+    if (value === OTHER) return "Type the technology itself, for example: Elixir Phoenix";
+    return CUSTOM_TECH_RE.test(value) ? undefined : "Use 2 to 60 letters, digits or . + # / _ - for the technology name";
+  }
   if (q.options) {
     const o = q.options.find((x) => x.value === value);
     if (!o) return `Choose one of: ${q.options.map((x) => x.value).join(", ")}`;

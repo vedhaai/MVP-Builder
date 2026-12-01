@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { Engine } from "@mvpb/core";
 import type { Provider, RepoRef } from "@mvpb/providers-core";
 import { CONTRIBUTOR_ROLE, type Arm, type Subscription } from "./azure.js";
@@ -131,16 +133,22 @@ export type SetupOutcome = "created" | "declined" | "no-terminal" | "needs-admin
 export async function setupPreview(d: PreviewDeps, opts: { subscriptionId?: string; location: string }): Promise<SetupOutcome> {
   const state = d.engine.state;
   const layout = String(state.setup["layout"]);
-  if (state.setup["stack"] === "react-static") {
-    d.out("The preview deploy is for full-stack apps (it creates a database and two containers). A static website needs none of that: upload the dist/ folder from `pnpm build` to any static host, as the run guide in the handover explains.");
+  if (state.setup["backend"] === "none") {
+    d.out("The preview deploy is for full-stack apps (it creates a database and two containers). A static website needs none of that: upload its build output to any static host, as the run guide in the handover explains.");
     return "unsupported";
   }
   if (layout !== "monorepo") {
     d.out("The preview deploy supports the monorepo layout for now. Use the local run guide in the handover for a separate-repos build.");
     return "unsupported";
   }
-  const repos = state.setup["repos"] as Record<string, { owner: string; name: string }>;
+  const repos = state.setup["repos"] as Record<string, { owner: string; name: string; dir?: string }>;
   const main = repos["main"]!;
+  // The deploy files are part of the app the agent scaffolded, not shipped by the CLI: no files, no preview.
+  const mainDir = join(d.engine.root, main.dir ?? main.name);
+  if (!existsSync(join(mainDir, ".github", "workflows", PREVIEW_WORKFLOW)) || !existsSync(join(mainDir, "infra", "preview.bicep"))) {
+    d.out(`The preview deploy needs ${PREVIEW_WORKFLOW} and infra/preview.bicep in the repo, and this build does not have them (the app uses ${String(state.setup["backend"])} with ${String(state.setup["database"])}). Use the local run guide in the handover, or ask your coding agent to add them.`);
+    return "unsupported";
+  }
   const existing = state.setup["preview"] as PreviewRecord | undefined;
 
   const subs = await d.arm.listSubscriptions();

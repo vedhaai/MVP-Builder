@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export type Layout = "monorepo" | "separate";
+export * from "./bootstrap.js";
+export * from "./guide.js";
 export type RepoRole = "main" | "spec" | "web" | "api";
 
 export interface RenderOptions {

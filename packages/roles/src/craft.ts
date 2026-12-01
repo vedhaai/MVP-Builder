@@ -12,7 +12,7 @@ Principles say what good looks like. This guide says how to get there. Use it wi
 1. Pick the direction from the product's subject (palette family, shape language, type mood). Write it down in design-system.md before touching code.
 2. Tokens first: colors (light and dark), type, spacing, radius, shadow. Nothing else is styled until the tokens are right.
 3. Build the style guide route (/styleguide) from the tokens and components, check it in both themes and on a phone, then build the pages from those components.
-4. Look at it: run pnpm shots, open the PNGs, score them with the rubric in section 9, fix, repeat. Two passes at least. A page nobody looked at is not done.
+4. Look at it: run the screenshot script, open the PNGs, score them with the rubric in section 9, fix, repeat. Two passes at least. A page nobody looked at is not done.
 
 ## 2. Color
 

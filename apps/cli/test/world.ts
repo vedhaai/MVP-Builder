@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { expect } from "vitest";
+import { renderTemplate } from "@mvpb/templates";
 import { loadState } from "@mvpb/core";
 import type { CommandRunner } from "@mvpb/verify";
 import { FakeProvider, MemoryTokenStore, runGit, type GitResult, type Provider } from "@mvpb/providers-core";
@@ -203,6 +204,16 @@ export function createWorld(): World {
       }
       await world.run("setup", "defaults");
       await world.run("setup", "apply");
+      // The repos start with only a README. In a real build the first story scaffolds the project (its
+      // mvpb.json, CI, migrations, ...). Here that story is taken as already merged: the old Node template
+      // stands in for the agent's scaffold, so the checks and the integrity guard have a real baseline.
+      const repos = loadState(root).setup["repos"] as Record<string, { dir: string }>;
+      const scaffold = renderTemplate({ stack: "react-node-postgres", layout, name: loadState(root).setup["name"] as string, title: "Team Task Tracker", owner: "alice" });
+      for (const [role, r] of Object.entries(repos)) {
+        if (role === "spec") continue;
+        const files = (scaffold as Record<string, { path: string; content: string }[] | undefined>)[role] ?? [];
+        world.commit(r.dir, Object.fromEntries(files.filter((f) => !existsSync(join(root, r.dir, f.path))).map((f) => [f.path, f.content])), "chore: scaffold");
+      }
       const b = world.base();
       for (const [k, v] of Object.entries({
         "architecture.md": LONG,

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionLog, actionKey, type RepoRole } from "@mvpb/core";
-import { renderTemplate, type Layout } from "@mvpb/templates";
+import { bootstrapRepos, type Layout, type Tech } from "@mvpb/templates";
 import type { ProtectResult, Provider, TokenStore } from "@mvpb/providers-core";
 import { pushBranch, type GitRunner } from "./push.js";
 
@@ -16,7 +16,7 @@ export interface ScaffoldInput {
   provider: Provider;
   store: TokenStore;
   git: GitRunner;
-  stack: string;
+  tech: Tech;
   layout: Layout;
   name: string;
   title: string;
@@ -43,12 +43,12 @@ async function commitAll(git: GitRunner, cwd: string, login: string, message: st
 }
 
 /**
- * Write the template into each repo, make the first commit, push main (the one time the CLI
+ * Write the neutral bootstrap (README, .gitignore) into each repo, make the first commit, push main (the one time the CLI
  * itself pushes the default branch), then protect it. Idempotent per repo.
  * Returns the protection outcome per role so the caller can tell the user honestly.
  */
 export async function scaffoldRepos(i: ScaffoldInput): Promise<Partial<Record<RepoRole, ProtectResult>>> {
-  const rendered = renderTemplate({ stack: i.stack, layout: i.layout, name: i.name, title: i.title, owner: i.owner });
+  const rendered = bootstrapRepos({ tech: i.tech, layout: i.layout, name: i.name, title: i.title, owner: i.owner });
   const log = new ActionLog(i.root);
   const login = (await i.provider.currentUser()).login;
   const out: Partial<Record<RepoRole, ProtectResult>> = {};
@@ -64,7 +64,7 @@ export async function scaffoldRepos(i: ScaffoldInput): Promise<Partial<Record<Re
         mkdirSync(dirname(p), { recursive: true });
         writeFileSync(p, f.content);
       }
-      await commitAll(i.git, dir, login, `chore: scaffold from ${i.stack} template`);
+      await commitAll(i.git, dir, login, `chore: bootstrap repository (${i.tech.frontend}, ${i.tech.backend}, ${i.tech.database})`);
       const pushed = await pushBranch({ repoDir: dir, store: i.store, git: i.git, allowDefaultBranch: true });
       if (!pushed.ok) throw new Error(`Could not push the first commit of ${repo.name}: ${pushed.output}`);
       // the spec repo has no CI, so it requires no status check

@@ -1,4 +1,6 @@
-import { dirname } from "node:path";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { renderTemplate } from "@mvpb/templates";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   agentPrompt,
@@ -93,12 +95,17 @@ class ScriptedAgent implements AgentRunner {
         put(w.root, out("plan.json"), validPlan);
         await mvpb(["done", "plan"]);
         break;
-      case "design":
+      case "design": {
+        // The repos start with a README only; the scaffold story's output (project files, mvpb.json, CI) is taken
+        // as already merged, with the old Node template standing in, so the checks have a real baseline.
+        const scaffold = renderTemplate({ stack: "react-node-postgres", layout: "monorepo", name: REPO, title: "Team Task Tracker", owner: "alice" }).main ?? [];
+        w.commit(REPO, Object.fromEntries(scaffold.filter((f) => !existsSync(join(w.root, REPO, f.path))).map((f) => [f.path, f.content])), "chore: scaffold");
         for (const [f, text] of Object.entries({ "architecture.md": LONG, "data-model.md": "Table task (id, title)", "page-map.md": "Board page at /board. Empty state: no tasks yet. Loading and error states: skeleton, then a retry message.", "design-system.md": "# Subject and audience\nA team task tracker for small teams.\n## Color\nInk #14171f, paper #f7f5f0, accent #0f766e, alert #b91c1c.\n## Type\nOne serif family for headings, system sans for body.\n## Layout\nLeft-aligned board.\n## Principles\nCalm and dense.\n## Review against generic defaults\nDropped the stock card grid.", "openapi.yaml": 'openapi: "3.1.0"\ninfo:\n  title: x\npaths:\n  /tasks:\n    get:\n      summary: list\n', "specs/tasks.md": GOOD_SPEC_MD })) {
           put(w.root, `${base}/${f}`, text);
         }
         await mvpb(["done", "design"]);
         break;
+      }
       case "plan-review":
         put(w.root, out("review-plan.json"), {
           checkpoint: "plan", verdict: "pass", summary: "Fine.", findings: [],

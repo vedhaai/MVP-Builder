@@ -212,14 +212,16 @@ export async function rebuildWorkspace(d: {
         .map(Number)
     : [];
   const state = newState(`b-rebuilt-${randomBytes(3).toString("hex")}`, step);
+  // a single repo with no apps/api has no backend; the rest is judged from marker files
+  const rebuiltTech = techOf(d.root, separate ? api?.dir : found[0]!.dir, separate ? web?.dir ?? found[0]!.dir : found[0]!.dir, separate);
   state.setup = {
     platform: "github",
     name,
     owner,
     repoMode: "create-new",
     layout,
-    // a single repo with no apps/api is the static website stack; a manage.py in the API folder is Django
-    stack: stackOf(d.root, separate ? api?.dir : found[0]!.dir, separate),
+    ...rebuiltTech,
+    stack: `${rebuiltTech.frontend}+${rebuiltTech.backend}+${rebuiltTech.database}`,
     board: boardRef ? "yes" : "no",
     openspecDir,
     repos: repoMap,
@@ -247,10 +249,19 @@ export async function rebuildWorkspace(d: {
   return { state, notes };
 }
 
-/** Which stack a rebuilt product uses, judged from the files in its repo(s). */
-function stackOf(root: string, apiRepoDir: string | undefined, separate: boolean): string {
-  if (!apiRepoDir) return "react-node-postgres";
+/** Best guess at the technology of a rebuilt product, judged from the files in its repo(s). */
+function techOf(root: string, apiRepoDir: string | undefined, webRepoDir: string, separate: boolean): { frontend: string; backend: string; database: string } {
+  const has = (dir: string, ...names: string[]) => names.some((n) => existsSync(join(dir, n)));
+  const read = (dir: string, name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), "utf8") : "");
+  const webDir = separate ? join(root, webRepoDir) : join(root, webRepoDir, "apps", "web");
+  const web = existsSync(webDir) ? webDir : join(root, webRepoDir);
+  const pkg = read(web, "package.json");
+  const frontend = /"next"/.test(pkg) ? "nextjs" : /"@angular\/core"/.test(pkg) ? "angular" : /"vue"/.test(pkg) ? "vue" : /"svelte"/.test(pkg) ? "svelte" : /"react"/.test(pkg) ? "react" : "unknown";
+  if (!apiRepoDir) return { frontend, backend: "none", database: "none" };
   const apiDir = separate ? join(root, apiRepoDir) : join(root, apiRepoDir, "apps", "api");
-  if (!separate && !existsSync(apiDir)) return "react-static";
-  return existsSync(join(apiDir, "manage.py")) ? "react-django-postgres" : "react-node-postgres";
+  if (!separate && !existsSync(apiDir)) return { frontend, backend: "none", database: "none" };
+  const backend = has(apiDir, "manage.py") ? "django" : has(apiDir, "pom.xml", "build.gradle", "build.gradle.kts") ? "spring" : has(apiDir, "go.mod") ? "go" : has(apiDir, "Gemfile") ? "rails" : has(apiDir, "composer.json") ? "laravel" : has(apiDir, "Cargo.toml") ? "rust" : has(apiDir, "requirements.txt", "pyproject.toml") ? "python" : has(apiDir, "package.json") ? "node-express" : "unknown";
+  const hint = `${read(apiDir, "docker-compose.yml")}${read(apiDir, "mvpb.json")}${read(join(root, apiRepoDir), "docker-compose.yml")}${read(join(root, apiRepoDir), "mvpb.json")}`.toLowerCase();
+  const database = /postgres/.test(hint) ? "postgres" : /mysql|mariadb/.test(hint) ? "mysql" : /mongo/.test(hint) ? "mongodb" : /sqlserver|mssql/.test(hint) ? "sqlserver" : /sqlite/.test(hint) ? "sqlite" : "unknown";
+  return { frontend, backend, database };
 }

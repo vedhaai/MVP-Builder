@@ -51,9 +51,9 @@ describe("handover", () => {
     await w.run("handover");
     expect(w.all()).toContain("MERGED: Handover merged");
     expect(w.last()).toContain("The project is done.");
-    expect(w.last()).toContain("You can start the server now");
+    expect(w.last()).toContain("You can start it now");
     expect(w.last()).toContain("pnpm db:migrate");
-    expect(w.last()).toContain("http://localhost:3000");
+    expect(w.last()).toContain("Run locally");
     expect(w.last()).toContain("https://fake.test/alice/team-task-tracker");
     expect(w.last().trim().endsWith("Thank you from MVP Builder.")).toBe(true);
     expect(state(w).completed).toBe(true);
@@ -144,7 +144,7 @@ describe("the handover report says what was measured", () => {
     await reachHandover(w);
     await w.run("handover");
     const guide = read("run-guide.md");
-    for (const needle of ["# Run Team Task Tracker locally", "cd team-task-tracker", "pnpm db:migrate", "http://localhost:3000", "docker compose down -v", "`DATABASE_URL`"]) {
+    for (const needle of ["# Run Team Task Tracker locally", "Frontend: react", "Database: postgres", "cd team-task-tracker", "docker compose up -d --wait", "pnpm install --frozen-lockfile", "pnpm db:migrate", "pnpm e2e", "`DATABASE_URL`"]) {
       expect(guide, needle).toContain(needle);
     }
   });

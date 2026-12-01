@@ -1,7 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { baseDir, parseSpec, renderTraceabilityMd, type Engine, type ProductSpec, type TraceRow } from "@mvpb/core";
-import { finishMessage, localRunGuide, type Layout } from "@mvpb/templates";
+import { genericFinishMessage, genericRunGuide, type Layout, type RepoCommands, type Tech } from "@mvpb/templates";
+import { parseMvpbConfig } from "@mvpb/verify";
 import type { FinalReport } from "./finaltest.js";
 import type { PreviewRecord } from "./preview.js";
 
@@ -11,6 +12,34 @@ export interface HandoverFiles {
 }
 
 type Repos = Record<string, { owner: string; name: string; url: string; dir: string }>;
+
+
+/** The technology chosen at setup. */
+const techOf = (setup: Record<string, unknown>): Tech => ({
+  frontend: String(setup["frontend"] ?? "unknown"),
+  backend: String(setup["backend"] ?? "unknown"),
+  database: String(setup["database"] ?? "unknown"),
+  extras: String(setup["extras"] ?? "").split(",").filter(Boolean),
+});
+
+/** Each code repo's declared commands, read from its mvpb.json (the one place every stack fills in). */
+function repoCommands(root: string, repos: Repos): RepoCommands[] {
+  const out: RepoCommands[] = [];
+  for (const [role, r] of Object.entries(repos)) {
+    if (role === "spec") continue;
+    const file = join(root, r.dir, "mvpb.json");
+    const cfg = existsSync(file) ? parseMvpbConfig(readFileSync(file, "utf8")).config : undefined;
+    out.push({
+      dir: r.dir,
+      ...(cfg?.services ? { services: cfg.services } : {}),
+      ...(cfg ? { install: cfg.install, lint: cfg.lint, typecheck: cfg.typecheck, unit: cfg.unit.command } : {}),
+      ...(cfg?.migrate ? { migrate: cfg.migrate } : {}),
+      ...(cfg?.e2e ? { e2e: cfg.e2e.command } : {}),
+      ...(cfg && Object.keys(cfg.env).length ? { env: cfg.env } : {}),
+    });
+  }
+  return out;
+}
 
 const readJson = <T>(p: string): T | undefined => {
   try {
@@ -39,8 +68,7 @@ export function buildHandover(root: string, engine: Engine): HandoverFiles {
   const preview = state.setup["preview"] as PreviewRecord | undefined;
   const protection = (state.setup["protection"] ?? {}) as Record<string, { protected: boolean; reason?: string }>;
 
-  const dirs = Object.fromEntries(Object.entries(repos).map(([role, r]) => [role, r.dir]));
-  const runGuide = localRunGuide({ stack: String(state.setup["stack"] ?? "react-node-postgres"), layout, title, dirs });
+  const runGuide = genericRunGuide({ tech: techOf(state.setup), layout, title, repos: repoCommands(root, repos) });
 
   const merged = stories.filter((s) => s.status === "merged");
   const descoped = stories.filter((s) => s.status === "descoped");
@@ -133,12 +161,12 @@ export function completionMessage(engine: Engine): string {
       return undefined;
     }
   })();
-  return finishMessage({
-    stack: String(state.setup["stack"] ?? "react-node-postgres"),
+  return genericFinishMessage({
+    tech: techOf(state.setup),
     layout: String(state.setup["layout"] ?? "monorepo") as Layout,
     title: spec?.name ?? String(state.setup["name"] ?? "Your product"),
-    dirs: Object.fromEntries(Object.entries(repos).map(([role, r]) => [role, r.dir])),
-    repos: Object.values(repos).map((r) => r.url),
+    repos: repoCommands(engine.root, repos),
+    repoNames: Object.values(repos).map((r) => r.url),
     report: `${baseDir(state)}/reports/handover.md`,
   });
 }

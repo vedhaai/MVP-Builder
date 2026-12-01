@@ -11,6 +11,10 @@ export const ALLOWED_TOOLS = [
   "Read", "Edit", "Write", "Glob", "Grep", "Task",
   "Bash(mvpb *)", "Bash(git *)", "Bash(pnpm *)", "Bash(npm *)", "Bash(npx *)", "Bash(node *)",
   "Bash(ls *)", "Bash(mkdir *)", "Bash(cat *)",
+  // other stacks: language toolchains, package managers and containers
+  "Bash(python *)", "Bash(python3 *)", "Bash(pip *)", "Bash(pytest *)", "Bash(uv *)", "Bash(dotnet *)", "Bash(go *)",
+  "Bash(cargo *)", "Bash(mvn *)", "Bash(gradle *)", "Bash(./gradlew *)", "Bash(bundle *)", "Bash(rails *)",
+  "Bash(composer *)", "Bash(php *)", "Bash(docker *)", "Bash(yarn *)", "Bash(bun *)",
 ];
 
 /** The environment the agent gets: the API key and nothing that logs in some other way or holds a git token. */

@@ -178,7 +178,7 @@ describe("preview preconditions", () => {
   test("a static website has no preview deploy and is pointed at static hosting, creating nothing", async () => {
     await reachHandover(w);
     const s = state(w);
-    saveState(w.root, { ...s, setup: { ...s.setup, stack: "react-static" } });
+    saveState(w.root, { ...s, setup: { ...s.setup, backend: "none", database: "none" } });
     await w.run("preview", "setup");
     expect(process.exitCode).toBe(1);
     expect(w.last()).toContain("static host");

@@ -22,7 +22,7 @@ import {
 } from "@mvpb/core";
 import { ProviderError, redact, runGit, type WorkItem } from "@mvpb/providers-core";
 import { parseGitHubRemote } from "@mvpb/provider-github";
-import { parseMvpbConfig, runChecks, summarize } from "@mvpb/verify";
+import { mvpbJsonSchema, parseMvpbConfig, runChecks, summarize } from "@mvpb/verify";
 import { requiredCheckContext } from "./scaffold.js";
 import { publishDesign, publishHandover } from "./publish.js";
 import { HttpArm, msalAuth, type Arm } from "./azure.js";
@@ -238,7 +238,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       }
     });
 
-  const setup = program.command("setup").description("Setup questions: platform, account, repos, layout, stack");
+  const setup = program.command("setup").description("Setup questions: platform, account, repos, layout, frontend, backend, database, ORM, UI library, styling, state, auth");
 
   async function setupContext() {
     const engine = eng();
@@ -316,7 +316,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .description("Clear the setup answers (before apply)")
     .action(async () => {
       const { engine } = await setupContext();
-      engine.updateSetup(Object.fromEntries(SETUP_KEYS.map((k) => [k, undefined])));
+      engine.updateSetup(Object.fromEntries([...SETUP_KEYS, "stack"].map((k) => [k, undefined])));
       ctx.out("Setup answers cleared.");
     });
 
@@ -331,7 +331,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
         process.exitCode = 1;
         return;
       }
-      const r = await applySetup({ root: ctx.root, engine, provider, store: s.store, ...(s.git ? { git: s.git } : {}) });
+      const r = await applySetup({ root: ctx.root, engine, provider, store: s.store, ...(facts.detected ? { detected: facts.detected } : {}), ...(facts.detectedExtras ? { detectedExtras: facts.detectedExtras } : {}), ...(s.git ? { git: s.git } : {}) });
       const done = await engine.done("setup");
       const unprotected = Object.entries(r.protection)
         .filter(([, pr]) => !pr.protected)
@@ -339,6 +339,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       const lines = [
         ...Object.entries(r.repos).map(([role, x]) => `${role}: ${x.url} -> ./${x.dir}`),
         ...unprotected,
+        ...r.warnings.map((x) => `WARNING: ${x}. Check this choice; the agent will be told.`),
         ...(r.board ? [`board: ${r.board.url}`] : []),
         `openspec: ./${r.openspecDir}`,
         done.ok ? `Setup complete. Next: ${done.next}. Run /mvpb:continue.` : `Setup not complete: ${done.reason}`,
@@ -791,10 +792,14 @@ WARNING: these IDs appear more than once on the board: ${r.duplicates.join(", ")
 
   program
     .command("schema <name>")
-    .description("Print the JSON Schema for product-spec or plan")
+    .description("Print the JSON Schema for product-spec, plan or mvpb (the checks file every repo has)")
     .action((name: string) => {
+      if (name === "mvpb") {
+        ctx.out(JSON.stringify(mvpbJsonSchema(), null, 2));
+        return;
+      }
       if (name !== "product-spec" && name !== "plan") {
-        throw new Error("schema name: product-spec | plan");
+        throw new Error("schema name: product-spec | plan | mvpb");
       }
       ctx.out(JSON.stringify(jsonSchemaFor(name), null, 2));
     });

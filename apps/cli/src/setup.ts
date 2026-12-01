@@ -3,14 +3,19 @@ import { join } from "node:path";
 import {
   ActionLog,
   DRAFT_DIR,
-  STACKS,
   actionKey,
-  detectStack,
+  detectExtras,
+  detectTech,
+  extrasConflicts,
+  resolveExtras,
+  resolveTech,
+  stackLabel,
   openspecDirFor,
   parseExistingRepos,
   parseSpec,
   repoNames,
   repoRoles,
+  type DetectedTech,
   type Engine,
   type OwnerFact,
   type RepoRole,
@@ -29,7 +34,7 @@ import {
 import { authEnvForRemote, type GitRunner } from "./push.js";
 import { scaffoldRepos, type CiMode } from "./scaffold.js";
 
-export const SETUP_KEYS = ["platform", "name", "owner", "repoMode", "layout", "existingRepos", "stack", "board"] as const;
+export const SETUP_KEYS = ["platform", "name", "owner", "repoMode", "layout", "existingRepos", "frontend", "backend", "database", "orm", "ui", "styling", "state", "auth", "board"] as const;
 
 export function answersFrom(setup: Record<string, unknown>): SetupAnswers {
   const out: SetupAnswers = {};
@@ -37,10 +42,16 @@ export function answersFrom(setup: Record<string, unknown>): SetupAnswers {
   return out;
 }
 
-/** The stack the user's own words point to (see detectStack); the user can still pick another. */
-export function suggestedStackFrom(root: string, base: string): string {
+/** The technology the user's own words name (see detectTech). Named technology is used without asking. */
+export function detectedTechFrom(root: string, base: string): DetectedTech {
   const p = join(root, base, "requirement.md");
-  return existsSync(p) ? detectStack(readFileSync(p, "utf8")) : STACKS[0].id;
+  return existsSync(p) ? detectTech(readFileSync(p, "utf8")) : {};
+}
+
+/** Extra libraries the requirement names (an ORM, a UI library, ...); used without asking. */
+export function detectedExtrasFrom(root: string, base: string): string[] {
+  const p = join(root, base, "requirement.md");
+  return existsSync(p) ? detectExtras(readFileSync(p, "utf8")) : [];
 }
 
 export function productNameFrom(root: string, base: string): string {
@@ -57,16 +68,17 @@ export async function gatherFacts(
   providerFor: (token: string) => Provider,
 ): Promise<{ facts: SetupFacts; provider?: Provider }> {
   const productName = productNameFrom(root, base);
-  const suggestedStack = suggestedStackFrom(root, base);
+  const detected = detectedTechFrom(root, base);
+  const detectedExtras = detectedExtrasFrom(root, base);
   const token = await store.get("github");
-  if (!token) return { facts: { productName, suggestedStack, signedIn: false, owners: [] } };
+  if (!token) return { facts: { productName, detected, detectedExtras, signedIn: false, owners: [] } };
   const provider = providerFor(token);
   const owners: OwnerFact[] = [];
   for (const o of await provider.listOwners()) {
     const [repo, board] = await Promise.all([provider.canCreateRepo(o.login), provider.canCreateBoard(o.login)]);
     owners.push({ login: o.login, type: o.type, canCreateRepo: repo.ok, canCreateBoard: board.ok });
   }
-  return { facts: { productName, suggestedStack, signedIn: true, owners }, provider };
+  return { facts: { productName, detected, detectedExtras, signedIn: true, owners }, provider };
 }
 
 export interface ApplyResult {
@@ -74,6 +86,8 @@ export interface ApplyResult {
   board?: { id: string; url: string };
   openspecDir: string;
   protection: Partial<Record<RepoRole, ProtectResult>>;
+  /** Extras that do not fit the chosen technology; the build goes on and the agent is told. */
+  warnings: string[];
 }
 
 /** Create or verify repos, clone each into its own subfolder, create the board, move drafts. */
@@ -82,6 +96,9 @@ export async function applySetup(opts: {
   engine: Engine;
   provider: Provider;
   store: TokenStore;
+  /** What the requirement names (see detectedTechFrom); answers the user gave win over it. */
+  detected?: DetectedTech;
+  detectedExtras?: string[];
   git?: GitRunner;
 }): Promise<ApplyResult> {
   const { root, engine, provider, store } = opts;
@@ -91,6 +108,12 @@ export async function applySetup(opts: {
   for (const k of ["owner", "name", "layout", "repoMode", "board"] as const) {
     if (!a[k]) throw new Error(`Setup is incomplete: missing ${k}. Run mvpb setup next.`);
   }
+  const tech = resolveTech(a, { detected: opts.detected ?? {} });
+  for (const k of ["frontend", "backend", "database"] as const) {
+    if (!tech[k]) throw new Error(`Setup is incomplete: missing ${k}. Run mvpb setup next.`);
+  }
+  const extras = resolveExtras(a, { detectedExtras: opts.detectedExtras ?? [] });
+  const warnings = extrasConflicts(tech, extras);
   const { owner, name, layout, repoMode } = a as Required<Pick<SetupAnswers, "owner" | "name" | "layout" | "repoMode">>;
   const log = new ActionLog(root);
   const roles = repoRoles(layout);
@@ -99,7 +122,7 @@ export async function applySetup(opts: {
       ? (parseExistingRepos(a.existingRepos ?? "", layout).repos ?? {})
       : repoNames(name, layout);
 
-  const result: ApplyResult = { repos: {}, openspecDir: openspecDirFor(name, layout), protection: {} };
+  const result: ApplyResult = { repos: {}, openspecDir: openspecDirFor(name, layout), protection: {}, warnings };
   const repoObjs: Partial<Record<RepoRole, Repo>> = {};
 
   for (const role of roles) {
@@ -160,7 +183,7 @@ export async function applySetup(opts: {
     provider,
     store,
     git,
-    stack: a.stack ?? "react-node-postgres",
+    tech: { ...(tech as { frontend: string; backend: string; database: string }), extras },
     layout: layout as "monorepo" | "separate",
     name,
     title: productTitle,
@@ -171,6 +194,12 @@ export async function applySetup(opts: {
 
   engine.updateSetup({
     platform: a.platform,
+    // the technology in effect (named in the requirement or answered), kept for every later step
+    frontend: tech.frontend,
+    backend: tech.backend,
+    database: tech.database,
+    extras: extras.join(","),
+    stack: stackLabel(tech),
     ciMode,
     protection: result.protection,
     repos: result.repos,

@@ -173,7 +173,7 @@ describe("engine", () => {
     saveState(root, newState("b1", "setup"));
     const e = new Engine(root, ports());
     const r = await e.done("setup");
-    expect(r).toMatchObject({ ok: false, missing: ["platform", "layout", "stack", "openspecDir"] });
+    expect(r).toMatchObject({ ok: false, missing: ["platform", "layout", "frontend", "backend", "database", "openspecDir"] });
   });
 
   test("build: respects dependencies, waves and CLI-measured results", async () => {

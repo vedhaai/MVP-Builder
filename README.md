@@ -188,9 +188,8 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 
 <br />
 
-- **Stacks:** you pick one at setup (or name it in your requirement: say "Django" or "Python" for the Django stack).
-  - React + TypeScript (Vite) web app, Node + TypeScript **Express** API, PostgreSQL with plain SQL migrations.
-  - React + TypeScript (Vite) web app, **Django** (Python) API, PostgreSQL with Django migrations. Needs Python 3.12+ as well as Node.
+- **Technology:** any frontend, any backend and any database. If your requirement names them ("a Vue frontend, a Django API and MongoDB"), those are used without asking. Anything it does not name, setup asks for, each with a default and a "something else" option where you type your own (for example Elixir Phoenix or Cassandra). Suggested choices: React, Next.js, Vue, Angular, Svelte, Node (Express, NestJS, Fastify), Django, FastAPI, Flask, Spring Boot, ASP.NET Core, Go, Rails, Laravel, Rust; PostgreSQL, MySQL, SQLite, MongoDB, SQL Server, Redis, DynamoDB; or no backend at all for a static site.
+  - Your coding agent scaffolds the project in the first story, in the technology you chose. The CLI measures every stack the same way, through the `mvpb.json` that story writes (`mvpb schema mvpb` prints its shape), so nothing is hard-wired to one language.
   - Both ship email and password sessions already built, and the same API contract, so the web app is identical.
 - **Layout:** one monorepo, or three repos (spec, web, api), your choice at setup.
 - **Quality built in:** lint, typecheck, unit tests, Playwright end-to-end tests with axe accessibility checks in light and dark, GitHub Actions CI, Docker Compose for the database.

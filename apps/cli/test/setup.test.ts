@@ -214,14 +214,14 @@ describe("setup", () => {
     expect((await provider.getRepo("alice", "team-task-tracker"))?.empty).toBe(false);
   });
 
-  test("main is protected after the first push, requiring the CI check", async () => {
+  test("main is protected after the first push, with no check required until a CI workflow exists", async () => {
     await run("setup", "defaults");
     await run("setup", "apply");
-    expect(provider.protectedRepos.get("alice/team-task-tracker")).toEqual(["checks"]);
+    expect(provider.protectedRepos.get("alice/team-task-tracker")).toEqual([]);
     expect(loadState(root).setup["ciMode"]).toBe("actions");
   });
 
-  test("separate layout: every repo is scaffolded; the spec repo needs no status check", async () => {
+  test("separate layout: every repo is scaffolded and protected", async () => {
     await run("setup", "answer", "platform", "github");
     await run("setup", "answer", "name", "shop");
     await run("setup", "answer", "owner", "alice");
@@ -235,8 +235,8 @@ describe("setup", () => {
     expect(readFileSync(join(root, "shop-web/README.md"), "utf8")).toContain("https://github.com/alice/shop-spec");
     expect(pushCalls).toHaveLength(3);
     expect(provider.protectedRepos.get("alice/shop-spec")).toEqual([]);
-    expect(provider.protectedRepos.get("alice/shop-web")).toEqual(["checks"]);
-    expect(provider.protectedRepos.get("alice/shop-api")).toEqual(["checks"]);
+    expect(provider.protectedRepos.get("alice/shop-web")).toEqual([]);
+    expect(provider.protectedRepos.get("alice/shop-api")).toEqual([]);
   });
 
   test("a requirement that names the technology is used without asking", async () => {

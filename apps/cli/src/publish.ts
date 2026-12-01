@@ -2,7 +2,7 @@ import { ActionLog, actionKey, type Engine } from "@mvpb/core";
 import type { Provider, TokenStore } from "@mvpb/providers-core";
 import { join } from "node:path";
 import { authEnvForRemote, pushBranch, type GitRunner } from "./push.js";
-import { requiredCheckContext, type CiMode } from "./scaffold.js";
+import { hasCiWorkflow, requiredCheckContext, type CiMode } from "./scaffold.js";
 
 export interface PublishResult {
   status: "merged" | "waiting" | "failed";
@@ -85,7 +85,8 @@ async function publishFolder(i: PublishDeps, o: FolderPublish): Promise<PublishR
   if (pr.state === "open") {
     // 3. the required check
     const ciMode: CiMode = state.setup["ciMode"] === "mvpb-checks" ? "mvpb-checks" : "actions";
-    const context = role === "spec" ? undefined : requiredCheckContext(ciMode);
+    // the design PR of a new project has no CI yet: there is no check to wait for, so it must not wait
+    const context = role === "spec" || !hasCiWorkflow(dir) ? undefined : requiredCheckContext(ciMode);
     if (context) {
       const got = (await i.provider.getStatuses(ref, pr.headSha))[context.toLowerCase()];
       if (got === "failure" || got === "error") {

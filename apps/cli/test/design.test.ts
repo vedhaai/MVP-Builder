@@ -167,6 +167,9 @@ describe("design, review, approval, publish", () => {
     expect(all()).toContain("specs/tasks.md");
     expect(loadState(root).step).toBe("publish-design");
 
+    // this repo already has a CI workflow (on disk), so the PR waits for its check
+    const repoDir = join(root, "team-task-tracker");
+    put(repoDir, ".github/workflows/ci.yml", "name: ci\njobs:\n  checks:\n    runs-on: ubuntu-latest\n");
     // publish: branch + PR, then WAITING because the required check has not reported
     await run("publish");
     expect(last()).toMatch(/^WAITING: Waiting for the required check "checks"/);
@@ -197,11 +200,23 @@ describe("design, review, approval, publish", () => {
     expect(readFileSync(join(repo, "openspec/specs/tasks.md"), "utf8")).toContain("Requirement R1");
     expect(execFileSync("git", ["-C", repo, "log", "--format=%s"], { encoding: "utf8" })).toContain("docs: design and plan review");
 
-    // what the user approved is still what is on disk
+    // what the user approved is still what is on disk (the stand-in workflow was never part of the design)
+    rmSync(join(repo, ".github"), { recursive: true, force: true });
     process.exitCode = undefined;
     await run("verify");
     expect(last(), all()).toBe("Verified.");
     expect(process.exitCode).toBeUndefined();
+  });
+
+  test("a new project has no CI yet: the design PR does not wait for a check that can never come", async () => {
+    writeDesign();
+    await run("done", "design");
+    writeReview("pass");
+    await run("done", "plan-review");
+    await run("approve");
+    await run("publish");
+    expect(last()).toMatch(/^MERGED: Design merged/);
+    expect(loadState(root).step).toBe("stories");
   });
 
   test("the design commit holds only openspec/, and no token appears anywhere", async () => {

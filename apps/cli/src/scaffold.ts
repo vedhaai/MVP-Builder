@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ActionLog, actionKey, type RepoRole } from "@mvpb/core";
 import { bootstrapRepos, type Layout, type Tech } from "@mvpb/templates";
@@ -9,6 +9,12 @@ export type CiMode = "actions" | "mvpb-checks";
 
 /** The status context branch protection requires, for each way CI can run. */
 export const requiredCheckContext = (mode: CiMode): string => (mode === "actions" ? "checks" : "mvpb/checks");
+
+/** Does this checkout carry a CI workflow? Only then is there a check to wait for. */
+export function hasCiWorkflow(repoDir: string): boolean {
+  const dir = join(repoDir, ".github", "workflows");
+  return existsSync(dir) && readdirSync(dir).some((f) => /\.ya?ml$/.test(f));
+}
 
 export interface ScaffoldInput {
   root: string;
@@ -67,9 +73,10 @@ export async function scaffoldRepos(i: ScaffoldInput): Promise<Partial<Record<Re
       await commitAll(i.git, dir, login, `chore: bootstrap repository (${i.tech.frontend}, ${i.tech.backend}, ${i.tech.database})`);
       const pushed = await pushBranch({ repoDir: dir, store: i.store, git: i.git, allowDefaultBranch: true });
       if (!pushed.ok) throw new Error(`Could not push the first commit of ${repo.name}: ${pushed.output}`);
-      // the spec repo has no CI, so it requires no status check
-      const checks = role === "spec" ? [] : [requiredCheckContext(i.ciMode)];
-      const protection = await i.provider.protectMain({ owner: i.owner, name: repo.name }, { requiredChecks: checks });
+      // A new repo has no CI workflow yet (the first story writes it), so requiring a check now would
+      // block the design PR for ever. Protection starts with pull requests only; the check is required
+      // from the moment a story merges the workflow (see armRequiredCheck).
+      const protection = await i.provider.protectMain({ owner: i.owner, name: repo.name }, { requiredChecks: [] });
       return JSON.stringify(protection);
     });
     out[role] = JSON.parse(result) as ProtectResult;

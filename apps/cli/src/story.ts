@@ -16,7 +16,7 @@ import {
   type IntegrityFlag,
 } from "@mvpb/verify";
 import { authEnvForRemote, pushBranch, type GitRunner } from "./push.js";
-import { requiredCheckContext, type CiMode } from "./scaffold.js";
+import { hasCiWorkflow, requiredCheckContext, type CiMode } from "./scaffold.js";
 
 export interface StoryDeps {
   root: string;
@@ -158,6 +158,7 @@ async function mergePhase(d: StoryDeps, story: Story, repos: RepoInfo[], repoSta
   const pending: string[] = [];
   for (const { r, pr } of open) {
     if (r.role === "spec") continue; // the spec repo has no CI
+    if (!hasCiWorkflow(r.abs)) continue; // no workflow yet (the scaffold story writes it): no check to wait for
     const ctx = requiredCheckContext(ciMode);
     const got = (await d.provider.getStatuses({ owner: r.owner, name: r.name }, pr.headSha))[ctx.toLowerCase()];
     if (got === "failure" || got === "error") {
@@ -195,6 +196,10 @@ async function mergePhase(d: StoryDeps, story: Story, repos: RepoInfo[], repoSta
       await syncMain(d, r);
     } catch {
       // the next story starts by syncing main again; a stale local main is not a failed story
+    }
+    // once main carries the CI workflow, make its check a requirement for every later merge
+    if (r.role !== "spec" && hasCiWorkflow(r.abs)) {
+      await d.provider.updateRequiredChecks({ owner: r.owner, name: r.name }, [requiredCheckContext(ciMode)]).catch(() => undefined);
     }
   }
   for (const { r } of prs.filter((p) => p.pr.state === "merged")) await syncMain(d, r).catch(() => undefined);

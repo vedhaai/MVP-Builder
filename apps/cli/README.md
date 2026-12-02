@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/vedhaai/MVP-Builder">
-    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.7.1/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
+    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.7.2/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
   </a>
 </p>
 
@@ -153,7 +153,7 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 ## How a build runs
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.7.1/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
+  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.7.2/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
 </p>
 
 | # | Step | Who | What happens |
@@ -261,6 +261,17 @@ cd my-app && mvpb init        # refreshes the commands, roles and subagents in a
 **Usage limits.** In autopilot, a limit that names its reset time is waited out automatically, as long as the terminal stays open. In an interactive Claude Code session, run `/mvpb:continue` after the limit resets.
 
 **Existing projects keep their old `mvpb.json`.** New builds get the migrate check and the newest design system; to update an older project, copy the changes from a freshly generated one.
+
+## Troubleshooting
+
+| Symptom | What to do |
+|---------|------------|
+| `mvpb next` says the workspace does not match | Run `mvpb verify`. If `.mvpb/` was lost or edited, `mvpb verify --rebuild` recovers it from the board and git. |
+| A story is blocked | `mvpb status` shows why. Fix the cause, then `mvpb unblock <story>` with your guidance. |
+| Autopilot stopped on a usage limit | If the limit names a reset time and the terminal is open it resumes by itself. Otherwise run `/mvpb:continue` after the reset. |
+| Handover refuses with "not production ready" | An area in `reports/readiness.json` has an open critical finding. The coder fixes it and the reviewer checks again; handover waits until every area passes. |
+| Sign-in problems | `mvpb logout` then `mvpb login github`. `mvpb provider-check github` shows what the account can do. |
+| Upgraded and commands look old | Run `mvpb init` in the workspace again. |
 
 ## Documentation
 

@@ -6,7 +6,7 @@
  * File locations are from each tool's docs and unverified against a live run (see docs/DECISIONS.md).
  */
 import {
-  CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, WORKSPACE_AGENTS_MD,
+  CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, UI_DESIGN_SKILLS, WORKSPACE_AGENTS_MD,
   renderClaudeCode, type GeneratedFile,
 } from "@mvpb/adapter-claude-code";
 
@@ -96,6 +96,7 @@ function sharedFiles(rolesDir: string, cmd: (n: string) => string): GeneratedFil
     { path: `${rolesDir}/roles/cli.md`, content: adapt(`${CLI_STEP_INSTRUCTIONS}\n\n${COMMON_RULES}\n`) },
     { path: `${rolesDir}/design-inspiration.md`, content: adapt(DESIGN_INSPIRATION) },
     { path: `${rolesDir}/design-craft.md`, content: adapt(DESIGN_CRAFT) },
+    { path: `${rolesDir}/design-skills.md`, content: adapt(UI_DESIGN_SKILLS) },
     { path: "AGENTS.md", content: adapt(WORKSPACE_AGENTS_MD) },
   ];
 }

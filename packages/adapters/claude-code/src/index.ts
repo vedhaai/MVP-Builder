@@ -1,7 +1,7 @@
-import { CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, WORKSPACE_AGENTS_MD } from "@mvpb/roles";
+import { CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, UI_DESIGN_SKILLS, WORKSPACE_AGENTS_MD } from "@mvpb/roles";
 
 /** Re-exported so the CLI can render the same roles for other coding agents. */
-export { CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, WORKSPACE_AGENTS_MD };
+export { CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, UI_DESIGN_SKILLS, WORKSPACE_AGENTS_MD };
 
 export interface GeneratedFile {
   /** Workspace-relative, forward slashes. */
@@ -135,6 +135,7 @@ ${COMMON_RULES}
 ` },
     { path: `${PLUGIN_DIR}/design-inspiration.md`, content: DESIGN_INSPIRATION },
     { path: `${PLUGIN_DIR}/design-craft.md`, content: DESIGN_CRAFT },
+    { path: `${PLUGIN_DIR}/design-skills.md`, content: UI_DESIGN_SKILLS },
     REVIEWER_AGENT,
     ...SUBAGENTS,
     { path: "AGENTS.md", content: WORKSPACE_AGENTS_MD },

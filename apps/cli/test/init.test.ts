@@ -28,6 +28,7 @@ test("init writes the /mvpb:* commands, roles, reviewer subagent and workspace i
   expect(has(".claude/agents/mvpb-reviewer.md")).toBe(true);
   expect(has(".claude/skills/mvpb/design-inspiration.md")).toBe(true);
   expect(has(".claude/skills/mvpb/design-craft.md")).toBe(true);
+  expect(has(".claude/skills/mvpb/design-skills.md")).toBe(true);
   expect(has("AGENTS.md")).toBe(true);
   expect(readFileSync(join(root, "CLAUDE.md"), "utf8")).toContain("@AGENTS.md");
   expect(loadState(root).step).toBe("intake");

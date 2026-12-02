@@ -22,7 +22,7 @@ test("each agent gets its own command files, shared roles and no Claude-only pat
   for (const [agent, files] of cases) {
     const dir = join(root, agent);
     initWorkspace(dir, agent);
-    for (const f of [...files, ".agents/mvpb/roles/coder.md", ".agents/mvpb/design-craft.md", "AGENTS.md"]) {
+    for (const f of [...files, ".agents/mvpb/roles/coder.md", ".agents/mvpb/design-craft.md", ".agents/mvpb/design-skills.md","AGENTS.md"]) {
       expect(existsSync(join(dir, f)), `${agent}: ${f}`).toBe(true);
     }
     expect(existsSync(join(dir, ".claude"))).toBe(false);

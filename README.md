@@ -262,6 +262,17 @@ cd my-app && mvpb init        # refreshes the commands, roles and subagents in a
 
 **Existing projects keep their old `mvpb.json`.** New builds get the migrate check and the newest design system; to update an older project, copy the changes from a freshly generated one.
 
+## Troubleshooting
+
+| Symptom | What to do |
+|---------|------------|
+| `mvpb next` says the workspace does not match | Run `mvpb verify`. If `.mvpb/` was lost or edited, `mvpb verify --rebuild` recovers it from the board and git. |
+| A story is blocked | `mvpb status` shows why. Fix the cause, then `mvpb unblock <story>` with your guidance. |
+| Autopilot stopped on a usage limit | If the limit names a reset time and the terminal is open it resumes by itself. Otherwise run `/mvpb:continue` after the reset. |
+| Handover refuses with "not production ready" | An area in `reports/readiness.json` has an open critical finding. The coder fixes it and the reviewer checks again; handover waits until every area passes. |
+| Sign-in problems | `mvpb logout` then `mvpb login github`. `mvpb provider-check github` shows what the account can do. |
+| Upgraded and commands look old | Run `mvpb init` in the workspace again. |
+
 ## Documentation
 
 → [Product and build plan](https://github.com/vedhaai/MVP-Builder/blob/master/docs/PLAN.md)<br />

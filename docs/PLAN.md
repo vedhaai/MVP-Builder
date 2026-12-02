@@ -1,6 +1,6 @@
 # MVP Builder — PLAN
 
-Status: APPROVED. M0-M3 done, M4-M6 done (live GitHub confirmation, Actions run and docker path still pending, see DECISIONS). M14 done as a simulation (no live runs). All milestones except Azure DevOps are built. Source of truth: docs/BUILD_SPEC.md (copy the PDF content there).
+Status: APPROVED. M0-M3 done, M4-M6 done (live GitHub confirmation, Actions run and docker path still pending, see DECISIONS). M14 done as a simulation (no live runs). All milestones except Azure DevOps are built. The original build spec (a PDF) is not stored in this repo; docs/DECISIONS.md records the decisions taken from it. Azure DevOps provider and the Azure preview deploy (M12, simulated only) are the open items.
 
 ## Open questions (default assumed)
 | # | Question | Default |

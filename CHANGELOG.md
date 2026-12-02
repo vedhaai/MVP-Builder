@@ -1,0 +1,14 @@
+# Changelog
+
+User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Unreleased
+- CI now also runs on pushes to `master`.
+- A release workflow publishes to npm with provenance when a `v*` tag is pushed.
+- Agent environment: one shared blocklist that also drops registry, cloud and git-auth credentials.
+- Internal: setup, checks, board, preview, test, ci and review commands moved out of program.ts.
+- Test that the role prompt names every file the production-readiness gate requires.
+
+## 0.7.1
+- Do not wait for a CI check on a new project's design PR.
+- Production standards, production profile questions and the readiness gate.

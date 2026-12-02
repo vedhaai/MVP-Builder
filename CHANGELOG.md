@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Generated projects no longer fail on every branch: the coder is told that deploy workflows are manual (or main-only and self-skipping) and that a "docker" CI job needs a verified Dockerfile; the integrity guard flags any workflow that uses cloud credentials or secrets on push/PR.
 - CI now also runs on pushes to `master`.
 - A release workflow publishes to npm with provenance when a `v*` tag is pushed.
 - Agent environment: one shared blocklist that also drops registry, cloud and git-auth credentials.

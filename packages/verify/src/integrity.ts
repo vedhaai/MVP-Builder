@@ -17,7 +17,8 @@ export type FlagKind =
   | "test-count-dropped"
   | "skip-marker-added"
   | "config-changed"
-  | "snapshots-updated";
+  | "snapshots-updated"
+  | "workflow-runs-on-every-push";
 
 export interface IntegrityFlag {
   /** Stable: the same change gives the same ID, so a reviewer's decision keeps matching. */
@@ -60,6 +61,11 @@ const CONFIG_PATTERNS: RegExp[] = [
   /(^|\/)pnpm-workspace\.yaml$/,
   /(^|\/)(pyproject\.toml|pytest\.ini|tox\.ini|setup\.cfg|mypy\.ini|ruff\.toml|\.ruff\.toml|\.coveragerc)$/,
 ];
+
+/** A workflow that runs on push or pull_request. workflow_dispatch and schedule alone do not count. */
+const RUNS_ON_PUSH = /^\s*(?:push|pull_request|pull_request_target)\s*:|^on:\s*(?:\[[^\]]*\b(?:push|pull_request)\b|(?:push|pull_request)\s*$)/m;
+/** Cloud or registry sign-in, or any secret other than the automatic GITHUB_TOKEN. */
+const NEEDS_CREDENTIALS = /azure\/login|configure-aws-credentials|google-github-actions\/auth|docker\/login-action|secrets\.(?!GITHUB_TOKEN\b)\w+/;
 
 export const isConfigFile = (p: string): boolean => CONFIG_PATTERNS.some((re) => re.test(p));
 
@@ -135,6 +141,15 @@ export function analyzeIntegrity(changes: FileChange[]): IntegrityFlag[] {
         detail = `${c.status === "A" ? "Added" : c.status === "D" ? "Deleted" : "Changed"} test/CI/lint configuration${touched.length ? `: ${touched.join(" | ")}` : "."}`;
       }
       if (detail) flags.push({ id: id("config-changed", c.path), kind: "config-changed", path: c.path, detail });
+    }
+    if (/(^|\/)\.github\/workflows\/[^/]+\.ya?ml$/.test(c.path) && c.status !== "D" && c.after && RUNS_ON_PUSH.test(c.after) && NEEDS_CREDENTIALS.test(c.after)) {
+      flags.push({
+        id: id("workflow-runs-on-every-push", c.path),
+        kind: "workflow-runs-on-every-push",
+        path: c.path,
+        detail:
+          "This workflow signs in to a cloud or registry, or uses secrets, and runs on push or pull_request. Without those secrets it fails on every branch and PR. Accept only if it is limited to main and skips with a notice when the secrets or variables are missing; otherwise reject: deploy workflows must be workflow_dispatch only.",
+      });
     }
     if (/(^|\/)package\.json$/.test(c.path) && c.status !== "A") {
       const before = scriptsOf(c.before);

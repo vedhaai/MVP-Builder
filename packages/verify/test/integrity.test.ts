@@ -223,3 +223,18 @@ describe("the reviewer's decisions", () => {
     expect(judgeIntegrity(flags, "S-001", "{}")).toMatchObject({ kind: "needs-review" });
   });
 });
+
+describe("workflows that fail on every branch", () => {
+  const wf = (after: string, path = ".github/workflows/deploy.yml") => change({ path, status: "A", after, added: after.split("\n") });
+  const flagged = (c: FileChange) => kinds([c]).includes("workflow-runs-on-every-push");
+
+  test("a deploy that signs in to a cloud on push is flagged", () => {
+    expect(flagged(wf("on:\n  push:\n    branches: ['**']\njobs:\n  d:\n    steps:\n      - uses: azure/login@v2\n"))).toBe(true);
+    expect(flagged(wf("on: [push, pull_request]\njobs:\n  d:\n    steps:\n      - run: deploy\n        env: { K: ${{ secrets.DEPLOY_KEY }} }\n"))).toBe(true);
+  });
+
+  test("manual deploys and ordinary CI are not flagged", () => {
+    expect(flagged(wf("on:\n  workflow_dispatch:\njobs:\n  d:\n    steps:\n      - uses: azure/login@v2\n"))).toBe(false);
+    expect(flagged(wf("on:\n  push:\n  pull_request:\njobs:\n  checks:\n    steps:\n      - run: pnpm test\n      - run: echo ${{ secrets.GITHUB_TOKEN }}\n", ".github/workflows/ci.yml"))).toBe(false);
+  });
+});

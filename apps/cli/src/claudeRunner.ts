@@ -17,11 +17,19 @@ export const ALLOWED_TOOLS = [
   "Bash(composer *)", "Bash(php *)", "Bash(docker *)", "Bash(yarn *)", "Bash(bun *)",
 ];
 
-/** The environment the agent gets: the API key and nothing that logs in some other way or holds a git token. */
+/**
+ * Names the agent must never inherit: other logins, git and package-registry tokens, cloud credentials
+ * and git auth configuration. The agent's own API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY)
+ * is deliberately not listed.
+ */
+const AGENT_BLOCKED_ENV =
+  /^(ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN|GITLAB_.*TOKEN.*|BITBUCKET_.*|NPM_TOKEN|NODE_AUTH_TOKEN|AZURE_.*|ARM_.*|AWS_.*|GOOGLE_APPLICATION_CREDENTIALS|GIT_ASKPASS|GIT_CONFIG_.*|MVPB_.*TOKEN.*)$/i;
+
+/** The environment the agent gets: its API key and nothing that logs in some other way or holds a token. */
 export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const out: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(env)) {
-    if (/^(ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN|AZURE_.*|MVPB_.*TOKEN.*)$/i.test(k)) continue;
+    if (AGENT_BLOCKED_ENV.test(k)) continue;
     out[k] = v;
   }
   return out;

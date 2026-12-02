@@ -6,18 +6,11 @@
  */
 import { spawn } from "node:child_process";
 import type { AgentResult, AgentRunner } from "./autopilot.js";
-import { classifyError } from "./claudeRunner.js";
+import { agentEnv, classifyError } from "./claudeRunner.js";
 import { isAgentId, type AgentId } from "./agents.js";
 
 /** Environment the agent gets: its own API key, no other logins, no git or cloud tokens. */
-export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const out: NodeJS.ProcessEnv = {};
-  for (const [k, v] of Object.entries(env)) {
-    if (/^(ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN|AZURE_.*|MVPB_.*TOKEN.*)$/i.test(k)) continue;
-    out[k] = v;
-  }
-  return out;
-}
+export const scrubEnv = agentEnv;
 
 export function codexArgs(prompt: string): string[] {
   return ["exec", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "--skip-git-repo-check", prompt];

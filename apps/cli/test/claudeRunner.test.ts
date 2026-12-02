@@ -62,6 +62,11 @@ describe("claude headless runner", () => {
     expect(env).toEqual({ ANTHROPIC_API_KEY: "k", PATH: "/bin" });
   });
 
+  test("registry, cloud and git-auth credentials never reach the agent", () => {
+    const env = agentEnv({ OPENAI_API_KEY: "k", NPM_TOKEN: "n", NODE_AUTH_TOKEN: "n", AWS_SECRET_ACCESS_KEY: "a", GIT_ASKPASS: "x", GIT_CONFIG_COUNT: "1", GOOGLE_APPLICATION_CREDENTIALS: "f", HOME: "/h" });
+    expect(env).toEqual({ OPENAI_API_KEY: "k", HOME: "/h" });
+  });
+
   test("it refuses to start without an API key", async () => {
     expect(() => ClaudeHeadless.requireApiKey({})).toThrow(/ANTHROPIC_API_KEY/);
     expect(() => new ClaudeHeadless({}).run("x", { cwd: ".", maxTurns: 1 })).toThrow(/subscription/);

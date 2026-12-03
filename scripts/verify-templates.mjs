@@ -40,6 +40,27 @@ function step(cwd, label, command) {
   return ok;
 }
 
+/**
+ * The Node and Django stacks both create `users` and `sessions`, so every scenario that touches the
+ * database starts from an empty schema. Needs psql; without it the scenarios share the database as before.
+ */
+let warnedNoPsql = false;
+function resetDatabase(label) {
+  const res = spawnSync("psql", [databaseUrl, "-v", "ON_ERROR_STOP=1", "-q", "-c", "drop schema public cascade; create schema public;"], { encoding: "utf8" });
+  const ok = res.status === 0;
+  if (res.error && !warnedNoPsql) {
+    warnedNoPsql = true;
+    console.log("WARN  psql not found: scenarios share one database, so the Node and Django stacks can clash on table names");
+  } else if (!res.error) {
+    console.log(`${ok ? "PASS" : "FAIL"}  ${label}: reset database`);
+    if (!ok) {
+      failed++;
+      console.log(`${res.stdout ?? ""}${res.stderr ?? ""}`.trim());
+    }
+  }
+  return res.error ? true : ok;
+}
+
 function write(base, files) {
   for (const f of files) {
     const p = join(base, f.path);
@@ -61,6 +82,7 @@ const work = mkdtempSync(join(tmpdir(), "mvpb-template-"));
 console.log(`Rendering into ${work}\nDatabase: ${databaseUrl.replace(/:[^:@/]*@/, ":***@")}\n`);
 
 if (which === "all" || which === "monorepo") {
+  resetDatabase("monorepo");
   const repos = renderTemplate({ stack: "react-node-postgres", layout: "monorepo", name: "shop", title: "Team Shop", owner: "alice" });
   const dir = join(work, "shop");
   write(dir, repos.main);
@@ -71,6 +93,7 @@ if (which === "all" || which === "monorepo") {
 }
 
 if (which === "all" || which === "separate") {
+  resetDatabase("separate");
   const repos = renderTemplate({ stack: "react-node-postgres", layout: "separate", name: "shop", title: "Team Shop", owner: "alice" });
   for (const role of ["api", "web"]) write(join(work, `shop-${role}`), repos[role]);
   const api = join(work, "shop-api");
@@ -109,6 +132,7 @@ function pythonEnv(dir) {
 }
 
 if (which === "all" || which === "django") {
+  resetDatabase("django monorepo");
   const repos = renderTemplate({ stack: "react-django-postgres", layout: "monorepo", name: "shop", title: "Team Shop", owner: "alice" });
   const dir = join(work, "dj-shop");
   write(dir, repos.main);
@@ -128,6 +152,7 @@ if (which === "all" || which === "django") {
 }
 
 if (which === "all" || which === "django-separate") {
+  resetDatabase("django api repo");
   const repos = renderTemplate({ stack: "react-django-postgres", layout: "separate", name: "shop", title: "Team Shop", owner: "alice" });
   for (const role of ["api", "web"]) write(join(work, `dj-shop-${role}`), repos[role]);
   const api = join(work, "dj-shop-api");

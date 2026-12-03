@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/vedhaai/MVP-Builder">
-    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.9.0/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
+    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.9.1/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
   </a>
 </p>
 
@@ -185,6 +185,7 @@ No paid API is needed: `--ollama` points your coding agent at a model running on
 |------|---------|
 | `.continue/prompts/mvpb-*.md` | The slash commands (`start`, `continue`, `status`, `approve`, `review`), each marked `invokable: true` |
 | `.continue/rules/mvpb.md` | An always-on rule carrying the workspace instructions (same text as `AGENTS.md`) |
+| `.continue/rules/mvpb-local-model.md` | Eight short, strict rules for small models: follow `mvpb next --json`, one step at a time, copy `mvpb schema <name> --example`, create files with file tools (never shell redirects), and claim success only when `mvpb done` says OK, and stop and report if `mvpb` itself fails |
 | `.continue/models/mvpb-ollama.yaml` | Your Ollama model: provider `ollama`, the host you chose, roles `chat`, `edit` and `apply`, capability `tool_use` |
 | `.agents/mvpb/`, `AGENTS.md` | The role files and design guides the commands read |
 
@@ -193,12 +194,19 @@ The model file is only written when you pass `--ollama`. Running `init` again in
 > [!NOTE]
 > Continue works the whole build in one chat session (it has no subagents), and `mvpb run` cannot drive it. Small local models (7B-8B) often struggle with long agent loops; expect retries, and prefer a larger coding model with tool-use support if your hardware allows. The Continue file locations are written from Continue's documentation and have not been checked against every Continue release.
 
+**Tips for local models**
+
+- **Pick a model that really calls tools.** In Ollama, `ollama show <model>` should list `tools`, and a test request should return a structured tool call, not JSON printed as text. Models that only print the call (some coder and base builds) will show code blocks and never run anything.
+- **Fewer permission prompts.** In Continue's tools menu (the wrench icon above the input box), set read, create-file, edit-file, list and search to *Automatic*. Leave the terminal tool on *Ask first* if you want to approve shell commands.
+- **Windows file encoding.** MVP Builder reads UTF-8, UTF-8 with a BOM, and UTF-16 files alike, because shell redirects on Windows write UTF-16. The rules file also tells the model to use file tools.
+- **When a file fails its check**, `mvpb done` prints the errors plus the exact command that prints a valid example. `mvpb schema product-spec --example` and `mvpb schema plan --example` give a small file to copy and edit, and `mvpb next --json` carries a `hint` for the steps that need one.
+
 For unattended local runs with Claude Code or Codex, see [Autopilot](#autopilot).
 
 ## How a build runs
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.9.0/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
+  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.9.1/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
 </p>
 
 | # | Step | Who | What happens |

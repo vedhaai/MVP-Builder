@@ -8,12 +8,18 @@ import { spawn } from "node:child_process";
 import type { AgentResult, AgentRunner } from "./autopilot.js";
 import { agentEnv, classifyError } from "./claudeRunner.js";
 import { isAgentId, type AgentId } from "./agents.js";
+import type { LocalModel } from "./ollama.js";
 
 /** Environment the agent gets: its own API key, no other logins, no git or cloud tokens. */
 export const scrubEnv = agentEnv;
 
-export function codexArgs(prompt: string): string[] {
-  return ["exec", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "--skip-git-repo-check", prompt];
+export function codexArgs(prompt: string, model?: string): string[] {
+  return [
+    "exec", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "--skip-git-repo-check",
+    // --oss runs Codex against a local Ollama server
+    ...(model ? ["--oss", "--local-provider", "ollama", "-m", model] : []),
+    prompt,
+  ];
 }
 
 export const GEMINI_ALLOWED_TOOLS = [
@@ -52,7 +58,7 @@ export const hasHeadless = (id: string): id is HeadlessId => isAgentId(id) && id
 
 export class PlainHeadless implements AgentRunner {
   private readonly p: Profile;
-  constructor(id: HeadlessId, private readonly env: NodeJS.ProcessEnv = process.env, command?: string) {
+  constructor(private readonly id: HeadlessId, private readonly env: NodeJS.ProcessEnv = process.env, command?: string, private readonly local?: LocalModel) {
     this.p = { ...PROFILES[id], ...(command ? { command } : {}) };
   }
 
@@ -65,9 +71,10 @@ export class PlainHeadless implements AgentRunner {
 
   run(prompt: string, opts: { cwd: string; maxTurns: number }): Promise<AgentResult> {
     return new Promise((resolve) => {
-      const child = spawn(this.p.command, this.p.args(prompt), {
+      const args = this.local && this.id === "codex" ? codexArgs(prompt, this.local.model) : this.p.args(prompt);
+      const child = spawn(this.p.command, args, {
         cwd: opts.cwd,
-        env: scrubEnv(this.env),
+        env: { ...scrubEnv(this.env), ...(this.local ? { OLLAMA_HOST: this.local.host } : {}) },
         shell: process.platform === "win32",
         stdio: ["ignore", "pipe", "pipe"],
       });

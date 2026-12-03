@@ -6,6 +6,7 @@
  */
 import { spawn } from "node:child_process";
 import type { AgentError, AgentResult, AgentRunner } from "./autopilot.js";
+import { claudeOllamaEnv, type LocalModel } from "./ollama.js";
 
 export const ALLOWED_TOOLS = [
   "Read", "Edit", "Write", "Glob", "Grep", "Task",
@@ -35,8 +36,9 @@ export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return out;
 }
 
-export function claudeArgs(prompt: string, maxTurns: number): string[] {
+export function claudeArgs(prompt: string, maxTurns: number, model?: string): string[] {
   return [
+    ...(model ? ["--model", model] : []),
     "-p", prompt,
     "--output-format", "json",
     "--max-turns", String(maxTurns),
@@ -113,7 +115,12 @@ export function classifyError(message: string, subtype = "", now: number = Date.
 }
 
 export class ClaudeHeadless implements AgentRunner {
-  constructor(private readonly env: NodeJS.ProcessEnv = process.env, private readonly command = "claude") {}
+  constructor(
+    private readonly env: NodeJS.ProcessEnv = process.env,
+    private readonly command = "claude",
+    /** A local Ollama model: no Anthropic key is needed and none is sent. */
+    private readonly local?: LocalModel,
+  ) {}
 
   static requireApiKey(env: NodeJS.ProcessEnv = process.env): void {
     if (!env["ANTHROPIC_API_KEY"]) {
@@ -124,11 +131,11 @@ export class ClaudeHeadless implements AgentRunner {
   }
 
   run(prompt: string, opts: { cwd: string; maxTurns: number }): Promise<AgentResult> {
-    ClaudeHeadless.requireApiKey(this.env);
+    if (!this.local) ClaudeHeadless.requireApiKey(this.env);
     return new Promise((resolve) => {
-      const child = spawn(this.command, claudeArgs(prompt, opts.maxTurns), {
+      const child = spawn(this.command, claudeArgs(prompt, opts.maxTurns, this.local?.model), {
         cwd: opts.cwd,
-        env: agentEnv(this.env),
+        env: { ...agentEnv(this.env), ...(this.local ? claudeOllamaEnv(this.local) : {}) },
         shell: process.platform === "win32",
         stdio: ["ignore", "pipe", "pipe"],
       });

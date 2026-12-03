@@ -7,6 +7,7 @@ export * from "./replan.js";
 export * from "./progress.js";
 export * from "./steps.js";
 export * from "./spec.js";
+export * from "./text.js";
 export * from "./setup.js";
 export * from "./engine.js";
 export * from "./design.js";

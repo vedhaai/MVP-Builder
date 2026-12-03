@@ -6,7 +6,7 @@ import { STEP_DEFS, approvalFiles, baseDir, type Role } from "./steps.js";
 import { MAX_REVIEW_ROUNDS, parseReview } from "./review.js";
 import type { PlannedStory } from "./schemas.js";
 import { addStories, importPlan } from "./replan.js";
-import { parseSpec } from "./spec.js";
+import { parseSpec, schemaHint } from "./spec.js";
 import { fixStoriesFromFindings, parseStories } from "./stories.js";
 
 export const MAX_ATTEMPTS = 5;
@@ -55,6 +55,8 @@ export type NextResult =
       wave?: number;
       /** The story is built and checked; it waits for the provider's check and the merge. */
       awaitingMerge?: boolean;
+      /** Concrete help for this step (where to start, which command to run). */
+      hint?: string;
     }
   | { kind: "paused"; reason: string }
   | { kind: "complete" };
@@ -118,6 +120,7 @@ export class Engine {
         role: def.role,
         description: def.description,
         outputs: def.outputs(baseDir(state)),
+        ...(def.hint ? { hint: def.hint } : {}),
       };
     }
     return this.nextInBuild(state);
@@ -247,7 +250,10 @@ export class Engine {
     if (missing.length > 0) return { ok: false, reason: "Missing outputs", missing };
     if (def.validate && this.ports.readFile) {
       const errors = def.validate(this.io(), base, state);
-      if (errors.length > 0) return { ok: false, reason: `Invalid output:\n- ${errors.join("\n- ")}` };
+      if (errors.length > 0) {
+        const hint = state.step === "intake" ? schemaHint("product-spec") : state.step === "plan" ? schemaHint("plan") : "";
+        return { ok: false, reason: `Invalid output:\n- ${errors.join("\n- ")}${hint ? `\n${hint}` : ""}` };
+      }
     }
 
     if (state.step === "plan-review") return this.finishPlanReview(state, base);

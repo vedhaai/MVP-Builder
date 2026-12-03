@@ -40,6 +40,17 @@ test("each agent gets its own command files, shared roles and no Claude-only pat
   expect(read("continue/.continue/prompts/mvpb-start.md")).toContain("invokable: true");
 });
 
+test("continue gets short strict rules for small models", () => {
+  initWorkspace(root, "continue");
+  const rules = read(".continue/rules/mvpb-local-model.md");
+  expect(rules).toContain("alwaysApply: true");
+  expect(rules).toContain("mvpb schema <name> --example");
+  expect(rules).toContain("file tools");
+  expect(rules).toContain("no \"skill\"");
+  expect(rules).toContain("Do not build the product yourself");
+  expect(rules.length).toBeLessThan(2800);
+});
+
 test("continue with a local model writes an Ollama model block", () => {
   initWorkspace(root, "continue", { host: "http://localhost:11434", model: "llama3.1:8b" });
   const yaml = read(".continue/models/mvpb-ollama.yaml");

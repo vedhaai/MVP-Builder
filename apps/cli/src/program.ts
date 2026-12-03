@@ -5,6 +5,8 @@ import { Command } from "commander";
 import {
   Engine,
   baseDir,
+  decodeText,
+  exampleFor,
   loadState,
   statePath,
   jsonSchemaFor,
@@ -80,7 +82,7 @@ function engineFor(ctx: CliContext, getServices?: () => Services): Engine {
     throw new Error("No MVP Builder build here. Run mvpb init in an empty folder first.");
   }
   const readIfExists = (p: string) =>
-    existsSync(join(ctx.root, p)) ? readFileSync(join(ctx.root, p), "utf8") : undefined;
+    existsSync(join(ctx.root, p)) ? decodeText(readFileSync(join(ctx.root, p))) : undefined;
   let board: WorkItem[] | undefined;
   const engine: Engine = new Engine(ctx.root, {
     fileExists: (p) => existsSync(join(ctx.root, p)),
@@ -290,7 +292,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       const token = await s.store.get("github");
       if (!token) return;
       const base = baseDir(state);
-      const read = (p: string) => (existsSync(join(ctx.root, p)) ? readFileSync(join(ctx.root, p), "utf8") : "");
+      const read = (p: string) => (existsSync(join(ctx.root, p)) ? decodeText(readFileSync(join(ctx.root, p))) : "");
       const spec = parseSpec(read(`${base}/product-spec.json`)).spec;
       const plan = spec ? parsePlan(read(`${base}/plan.json`), spec).plan : undefined;
       if (!spec || !plan) return;
@@ -363,7 +365,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       }
       const base = baseDir(engine.state);
       const read = (p: string) =>
-        existsSync(join(ctx.root, p)) ? readFileSync(join(ctx.root, p), "utf8") : "";
+        existsSync(join(ctx.root, p)) ? decodeText(readFileSync(join(ctx.root, p))) : "";
       if (target.step === "approve") {
         const spec = parseSpec(read(`${base}/product-spec.json`)).spec;
         const plan = spec ? parsePlan(read(`${base}/plan.json`), spec).plan : undefined;
@@ -408,8 +410,9 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
 
   program
     .command("schema <name>")
-    .description("Print the JSON Schema for product-spec, plan or mvpb (the checks file every repo has)")
-    .action((name: string) => {
+    .description("Print the JSON Schema for product-spec, plan or mvpb (the checks file every repo has); --example prints a valid starting file")
+    .option("--example", "print a small valid example of product-spec or plan instead of the schema")
+    .action((name: string, o: { example?: boolean }) => {
       if (name === "mvpb") {
         ctx.out(JSON.stringify(mvpbJsonSchema(), null, 2));
         return;
@@ -417,7 +420,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       if (name !== "product-spec" && name !== "plan") {
         throw new Error("schema name: product-spec | plan | mvpb");
       }
-      ctx.out(JSON.stringify(jsonSchemaFor(name), null, 2));
+      ctx.out(JSON.stringify(o.example ? exampleFor(name) : jsonSchemaFor(name), null, 2));
     });
 
   program

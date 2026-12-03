@@ -28,6 +28,8 @@ export interface StepDef {
   requires?: (state: State) => string[];
   /** Content checks on the outputs (schema, cross-references). Returns error messages. */
   validate?: (io: DesignIO, base: string, state: State) => string[];
+  /** Short, concrete help handed out with the step and repeated when its check fails. */
+  hint?: string;
 }
 
 export const DESIGN_FILES = ["architecture.md", "data-model.md", "openapi.yaml", "page-map.md", "design-system.md"] as const;
@@ -63,6 +65,7 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
     role: "interviewer",
     description: "Read the requirement, ask only what is missing, write the product spec.",
     outputs: (b) => [`${b}/requirement.md`, `${b}/product-spec.json`],
+    hint: `Start product-spec.json from \`mvpb schema product-spec --example\` and edit it. Create the files with your file tool, never a shell redirect. Then run \`mvpb done intake\`; it is the only thing that says whether the files are valid.`,
     validate: (io, b) => {
       const errs: string[] = [];
       if (!io.read(`${b}/requirement.md`)?.trim()) errs.push("requirement.md is empty");
@@ -76,6 +79,7 @@ export const STEP_DEFS: Record<Exclude<StepName, "build" | "wave-review">, StepD
     role: "interviewer",
     description: "Propose the product plan: features, epics outline, phases.",
     outputs: (b) => [`${b}/plan.json`],
+    hint: `Start plan.json from \`mvpb schema plan --example\` and edit it. Every requirement ID in product-spec.json must be covered by a feature. Then run \`mvpb done plan\`.`,
     validate: (io, b) => {
       const s = io.read(`${b}/product-spec.json`);
       const p = io.read(`${b}/plan.json`);

@@ -184,6 +184,28 @@ ${c.body("the text the user typed after the command")}
   },
 };
 
+/**
+ * Short, strict rules for small local models. Long instructions get lost in an 8B-30B model's context, so
+ * this file is brief and every line is something a small model got wrong in practice: inventing steps or
+ * skills, answering in chat instead of calling a tool, writing files through the shell (on Windows that
+ * gives UTF-16 and broken quotes), and claiming success before the CLI said so.
+ */
+export const LOCAL_MODEL_RULES = `---
+name: MVP Builder, working rules for small models
+alwaysApply: true
+---
+
+These rules matter most. Follow them exactly.
+1. The only source of truth for what to do next is the output of \`mvpb next --json\`. Run it first and again after every step. Never invent a step, a command or a folder layout of your own.
+2. Do exactly one step, then run \`mvpb done <step>\`. Say a step succeeded only if \`mvpb done\` printed OK. If it prints errors, fix those errors and run it again.
+3. When a file has a schema (product-spec, plan), do not guess its shape: run \`mvpb schema <name> --example\`, copy it and change the values.
+4. Create and edit files with your file tools (create file, edit file). Never write a file with a terminal command (no >, >>, echo, Set-Content or Out-File): on Windows that saves UTF-16 and breaks quotes.
+5. Use only the tools you were given. There is no "skill" to read: the role file named by \`mvpb next --json\` is a normal file in .agents/mvpb/roles/.
+6. Do not ask the user for things that are in the requirement. Do not repeat a command that already succeeded.
+7. Never edit .mvpb/, never run \`git push\`, never ask for tokens.
+8. If \`mvpb\` itself fails (command not found, a crash, an error you cannot fix by following these rules), stop. Show the user the exact error and ask them to fix it. Do not build the product yourself, do not write source code, and do not try other tools to get around it.
+`;
+
 const CONTINUE: AgentSpec = {
   id: "continue",
   label: "Continue",
@@ -209,7 +231,8 @@ ${c.body("the text the user typed after the command")}
     const agentsMd = shared.find((f) => f.path === "AGENTS.md")!;
     // Continue loads .continue/rules/*.md into every Agent-mode request.
     const rule = { path: ".continue/rules/mvpb.md", content: `---\nname: MVP Builder\nalwaysApply: true\n---\n\n${agentsMd.content}` };
-    return [...shared, ...prompts, rule];
+    const small = { path: ".continue/rules/mvpb-local-model.md", content: LOCAL_MODEL_RULES };
+    return [...shared, ...prompts, rule, small];
   },
 };
 

@@ -74,6 +74,50 @@ export type Plan = z.infer<typeof Plan>;
 export const jsonSchemaFor = (name: "product-spec" | "plan") =>
   z.toJSONSchema(name === "plan" ? Plan : ProductSpec);
 
+/**
+ * A small, valid starting point for each file. Small models write far better JSON when they can copy
+ * a working shape and replace the values than when they have to infer it from a JSON Schema.
+ */
+export const exampleFor = (name: "product-spec" | "plan"): ProductSpec | Plan =>
+  name === "plan"
+    ? {
+        features: [
+          { id: "F1", title: "Landing page", description: "The page visitors see first.", requirementIds: ["R1"] },
+          { id: "F2", title: "Contact form", description: "Visitors can send a message.", requirementIds: ["R2"] },
+        ],
+        epics: [{ id: "E1", title: "Public site", featureIds: ["F1", "F2"] }],
+        phases: [{ name: "Phase 1", epicIds: ["E1"] }],
+      }
+    : {
+        name: "Example product",
+        summary: "One or two sentences on what the product is and who it is for.",
+        roles: [{ name: "Visitor", description: "Anyone using the site." }],
+        entities: [
+          {
+            name: "Message",
+            description: "A message a visitor sends.",
+            fields: [
+              { name: "email", type: "string" },
+              { name: "body", type: "string" },
+            ],
+            relationships: [],
+          },
+        ],
+        pages: [{ name: "Home", route: "/", description: "The landing page.", roles: ["Visitor"] }],
+        journeys: [{ name: "Send a message", steps: ["Open the home page", "Fill in the form", "Submit"] }],
+        requirements: [
+          { id: "R1", text: "The home page explains what the product does.", priority: "must" },
+          { id: "R2", text: "A visitor can send a message.", priority: "must" },
+        ],
+        integrations: [],
+        design: { brandColors: [], theme: "dark", references: [] },
+        assumptions: [],
+      };
+
+/** What to add after a failed intake or plan check so an agent can fix the file without guessing. */
+export const schemaHint = (name: "product-spec" | "plan"): string =>
+  `Fix the file, then run this step again. Do not guess the shape: \`mvpb schema ${name} --example\` prints a valid example you can copy and edit, and \`mvpb schema ${name}\` prints the full schema. Write the file with your file tool (not a shell redirect).`;
+
 const dupes = (ids: string[]) => ids.filter((x, i) => ids.indexOf(x) !== i);
 
 const issues = (e: z.ZodError) => e.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`);

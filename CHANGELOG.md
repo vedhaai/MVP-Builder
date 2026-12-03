@@ -3,6 +3,9 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Local models: output files are read as UTF-8, UTF-8 with BOM or UTF-16, so a spec written by a Windows shell redirect no longer looks corrupted.
+- Local models: a failed intake or plan check now prints the command that gives a valid example, `mvpb schema product-spec|plan --example` prints a small valid file, and `mvpb next --json` carries a `hint` for those steps.
+- Continue: `.continue/rules/mvpb-local-model.md` gives small models eight short rules (follow `mvpb next --json`, one step at a time, file tools not shell redirects, no invented skills or steps).
 - Continue support: `mvpb init --agent continue` writes `/mvpb-*` prompts and rules under `.continue/`; with `--ollama` it also writes a local Ollama model block, so the VS Code Continue extension (Agent mode) can drive a build.
 - Local models: `mvpb init --ollama [model]` and `mvpb run --ollama [model]` use a model from your Ollama server with Claude Code or Codex, no API key needed.
 - Generated projects no longer fail on every branch: the coder is told that deploy workflows are manual (or main-only and self-skipping) and that a "docker" CI job needs a verified Dockerfile; the integrity guard flags any workflow that uses cloud credentials or secrets on push/PR.

@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/vedhaai/MVP-Builder">
-    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.8.0/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
+    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.9.0/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
   </a>
 </p>
 
@@ -151,10 +151,54 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 > [!TIP]
 > Prefer to let it run unattended? `mvpb run --requirement "..."` drives your agent headless through the whole build (`--agent claude|codex|gemini`). See [Autopilot](#autopilot).
 
+## Local models (Ollama)
+
+No paid API is needed: `--ollama` points your coding agent at a model running on your own machine through [Ollama](https://ollama.com). Nothing leaves your computer.
+
+**You need:** Ollama running (`ollama serve`) with at least one model pulled (for example `ollama pull qwen3-coder`). The server is `http://localhost:11434` unless you set `OLLAMA_HOST` or pass `--ollama-host <url>`.
+
+| Agent | Local model | How |
+|-------|-------------|-----|
+| **Continue** (VS Code extension) | Yes | `mvpb init --agent continue --ollama` writes `.continue/models/mvpb-ollama.yaml` |
+| Claude Code | Yes | `mvpb init --ollama` writes the Ollama endpoint into `.claude/settings.local.json` |
+| Codex | Yes | `mvpb init --agent codex --ollama` prints the command: `codex --oss --local-provider ollama -m <model>` |
+| Gemini CLI, Cursor, GitHub Copilot | No | `--ollama` is refused for these agents |
+
+### Using a local model in VS Code with Continue
+
+1. Install the **Continue** extension in VS Code, and start Ollama.
+2. Create an empty folder (`init` refuses a folder that already has files) and set it up:
+
+   ```bash
+   mkdir my-app && cd my-app
+   mvpb init --agent continue --ollama            # lists your installed models and asks which one
+   mvpb init --agent continue --ollama qwen2.5:7b # or name one (it must be installed)
+   ```
+
+   With no name, one installed model is used automatically; with several, you pick from a numbered list (this needs a terminal, so in a script pass the name).
+3. Open the folder in VS Code and open the Continue chat. Pick your model in the model dropdown and switch the chat to **Agent** mode: plain Chat mode cannot run `mvpb` or edit files, and the build needs both.
+4. Run `/mvpb-start "describe the product you want"` (or `/mvpb-start @requirements.md`), then `/mvpb-continue` to resume, `/mvpb-status` for progress, `/mvpb-approve` when a plan or design is ready.
+
+`init` writes these Continue files into the workspace:
+
+| File | Purpose |
+|------|---------|
+| `.continue/prompts/mvpb-*.md` | The slash commands (`start`, `continue`, `status`, `approve`, `review`), each marked `invokable: true` |
+| `.continue/rules/mvpb.md` | An always-on rule carrying the workspace instructions (same text as `AGENTS.md`) |
+| `.continue/models/mvpb-ollama.yaml` | Your Ollama model: provider `ollama`, the host you chose, roles `chat`, `edit` and `apply`, capability `tool_use` |
+| `.agents/mvpb/`, `AGENTS.md` | The role files and design guides the commands read |
+
+The model file is only written when you pass `--ollama`. Running `init` again in the same workspace regenerates the files (use it to switch models).
+
+> [!NOTE]
+> Continue works the whole build in one chat session (it has no subagents), and `mvpb run` cannot drive it. Small local models (7B-8B) often struggle with long agent loops; expect retries, and prefer a larger coding model with tool-use support if your hardware allows. The Continue file locations are written from Continue's documentation and have not been checked against every Continue release.
+
+For unattended local runs with Claude Code or Codex, see [Autopilot](#autopilot).
+
 ## How a build runs
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.8.0/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
+  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.9.0/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
 </p>
 
 | # | Step | Who | What happens |
@@ -204,7 +248,7 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 
 ## Autopilot
 
-`mvpb run` drives a coding agent in headless mode (`--agent claude`, `codex` or `gemini`; Cursor and Copilot have no headless mode here) through the whole build, one step at a time, each in a fresh session. It stops at every step that is yours.
+`mvpb run` drives a coding agent in headless mode (`--agent claude`, `codex` or `gemini`; Cursor, Copilot and Continue have no headless mode here, use their `/mvpb-start` command in the app) through the whole build, one step at a time, each in a fresh session. It stops at every step that is yours.
 
 ```bash
 export ANTHROPIC_API_KEY=...        # your own key from the Anthropic Console
@@ -218,6 +262,8 @@ It stops for the plan approval, then for the design approval; run `mvpb run` aga
 |--------|--------------|
 | `--requirement <text\|@file>` | The product requirement, for the first step. |
 | `--accept-setup-defaults` | Accept every default in the setup questions. |
+| `--ollama [model]` | Use a local Ollama model instead of an API key (`--agent claude` or `codex` only; not Gemini). Omit the name to pick from the installed models. |
+| `--ollama-host <url>` | Ollama server (default `$OLLAMA_HOST` or `http://localhost:11434`). |
 | `--max-budget-usd <n>` | Stop when the agent has spent this much. |
 | `--max-usage-wait-hours <n>` | If a usage or token limit says when it resets, wait up to this long and resume by itself (default 12). |
 | `--max-turns <n>` | Turns the agent may use for one step (default 60). |
@@ -231,7 +277,7 @@ Most of the time you only need the slash commands in Claude Code. The CLI comman
 
 | Command | What it does |
 |---------|--------------|
-| `mvpb init [dir]` | Create the workspace and write the commands and roles for your agent (`--agent claude|codex|gemini|cursor|copilot|continue`; Claude Code also gets subagents). Safe to run again after an upgrade. |
+| `mvpb init [dir]` | Create the workspace and write the commands and roles for your agent (`--agent claude|codex|gemini|cursor|copilot|continue`; Claude Code also gets subagents; `--ollama [model]` sets a local Ollama model for claude, codex or continue). Safe to run again after an upgrade. |
 | `mvpb login github` / `logout` | Sign in or out; the token is kept in the OS keychain. |
 | `mvpb provider-check github` | Check what the account can do (creates and removes a throwaway private repo and project). |
 | `mvpb next` | Verify the workspace, then say what the next step is. |

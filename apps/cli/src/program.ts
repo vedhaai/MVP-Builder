@@ -141,7 +141,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
     .action(async (dir: string | undefined, o: { agent: string; ollama?: string | true; ollamaHost?: string }) => {
       let local: LocalModel | undefined;
       if (o.ollama !== undefined) {
-        if (o.agent !== "claude" && o.agent !== "codex") throw new Error("--ollama works with --agent claude or codex.");
+        if (o.agent !== "claude" && o.agent !== "codex" && o.agent !== "continue") throw new Error("--ollama works with --agent claude, codex or continue.");
         const host = ollamaHost(process.env, o.ollamaHost);
         local = { host, model: await chooseOllamaModel(await listOllamaModels(host), o.ollama === true ? undefined : o.ollama) };
       }
@@ -151,6 +151,8 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
         ctx.out(
           o.agent === "claude"
             ? `Local model ${local.model} (Ollama at ${local.host}) is set in .claude/settings.local.json for this workspace.`
+            : o.agent === "continue"
+            ? `Local model ${local.model} (Ollama at ${local.host}) is in .continue/models/mvpb-ollama.yaml. Pick "${local.model}" in the Continue model dropdown and use Agent mode.`
             : `Start Codex with the local model: codex --oss --local-provider ollama -m ${local.model}`,
         );
       }

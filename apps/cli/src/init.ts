@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from "node:path";
 import { MVPB_DIR, newState, saveState, stateExists } from "@mvpb/core";
 import { agentSpec } from "./agents.js";
-import { claudeOllamaEnv, type LocalModel } from "./ollama.js";
+import { claudeOllamaEnv, continueOllamaModel, type LocalModel } from "./ollama.js";
 
 export interface InitResult {
   root: string;
@@ -57,6 +57,11 @@ export function initWorkspace(dir: string, agent = "claude", local?: LocalModel)
     const env = { ...(settings["env"] as Record<string, string> | undefined), ...claudeOllamaEnv(local), ANTHROPIC_MODEL: local.model };
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, JSON.stringify({ ...settings, env }, null, 2) + "\n");
+  }
+  if (local && spec.id === "continue") {
+    const target = join(root, ".continue", "models", "mvpb-ollama.yaml");
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, continueOllamaModel(local));
   }
   return { root, created: !existing, files: files.map((f) => f.path), agent: spec.id, openHint: spec.openHint };
 }

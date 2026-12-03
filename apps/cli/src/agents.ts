@@ -10,7 +10,7 @@ import {
   renderClaudeCode, type GeneratedFile,
 } from "@mvpb/adapter-claude-code";
 
-export const AGENT_IDS = ["claude", "codex", "gemini", "cursor", "copilot"] as const;
+export const AGENT_IDS = ["claude", "codex", "gemini", "cursor", "copilot", "continue"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export interface AgentSpec {
@@ -184,6 +184,35 @@ ${c.body("the text the user typed after the command")}
   },
 };
 
+const CONTINUE: AgentSpec = {
+  id: "continue",
+  label: "Continue",
+  rolesDir: SHARED_DIR,
+  subagents: false,
+  command: (n) => `/mvpb-${n}`,
+  openHint: "Open this folder in VS Code, open the Continue chat in Agent mode, then run /mvpb-start <prompt or @file>.",
+  render() {
+    const cmd = this.command;
+    // .continue/prompts/<name>.md with `invokable: true` are slash commands; text typed after the command is appended.
+    const prompts = commandSet(SHARED_DIR, cmd).map((c) => ({
+      path: `.continue/prompts/mvpb-${c.name}.md`,
+      content: `---
+name: mvpb-${c.name}
+description: ${c.description}
+invokable: true
+---
+
+${c.body("the text the user typed after the command")}
+`,
+    }));
+    const shared = sharedFiles(SHARED_DIR, cmd);
+    const agentsMd = shared.find((f) => f.path === "AGENTS.md")!;
+    // Continue loads .continue/rules/*.md into every Agent-mode request.
+    const rule = { path: ".continue/rules/mvpb.md", content: `---\nname: MVP Builder\nalwaysApply: true\n---\n\n${agentsMd.content}` };
+    return [...shared, ...prompts, rule];
+  },
+};
+
 const CLAUDE: AgentSpec = {
   id: "claude",
   label: "Claude Code",
@@ -194,7 +223,7 @@ const CLAUDE: AgentSpec = {
   render: renderClaudeCode,
 };
 
-const SPECS: Record<AgentId, AgentSpec> = { claude: CLAUDE, codex: CODEX, gemini: GEMINI, cursor: CURSOR, copilot: COPILOT };
+const SPECS: Record<AgentId, AgentSpec> = { claude: CLAUDE, codex: CODEX, gemini: GEMINI, cursor: CURSOR, copilot: COPILOT, continue: CONTINUE };
 
 export function isAgentId(s: string): s is AgentId {
   return (AGENT_IDS as readonly string[]).includes(s);

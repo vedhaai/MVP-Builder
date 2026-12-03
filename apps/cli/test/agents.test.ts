@@ -18,6 +18,7 @@ test("each agent gets its own command files, shared roles and no Claude-only pat
     ["gemini", [".gemini/commands/mvpb/start.toml", "GEMINI.md"]],
     ["cursor", [".cursor/commands/mvpb-start.md", ".cursor/commands/mvpb-review.md"]],
     ["copilot", [".github/prompts/mvpb-start.prompt.md", ".github/copilot-instructions.md"]],
+    ["continue", [".continue/prompts/mvpb-start.md", ".continue/rules/mvpb.md"]],
   ];
   for (const [agent, files] of cases) {
     const dir = join(root, agent);
@@ -36,6 +37,15 @@ test("each agent gets its own command files, shared roles and no Claude-only pat
   expect(read("codex/AGENTS.md")).toContain("$mvpb-start");
   expect(read("cursor/AGENTS.md")).toContain("/mvpb-start");
   expect(read("copilot/.github/prompts/mvpb-start.prompt.md")).toContain("agent: agent");
+  expect(read("continue/.continue/prompts/mvpb-start.md")).toContain("invokable: true");
+});
+
+test("continue with a local model writes an Ollama model block", () => {
+  initWorkspace(root, "continue", { host: "http://localhost:11434", model: "llama3.1:8b" });
+  const yaml = read(".continue/models/mvpb-ollama.yaml");
+  expect(yaml).toContain("provider: ollama");
+  expect(yaml).toContain("model: llama3.1:8b");
+  expect(yaml).toContain("apiBase: http://localhost:11434");
 });
 
 test("claude stays the default and unknown agents are refused", () => {

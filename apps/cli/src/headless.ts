@@ -47,7 +47,7 @@ interface Profile {
   args(prompt: string): string[];
 }
 
-const PROFILES: Record<Exclude<AgentId, "claude" | "cursor" | "copilot">, Profile> = {
+const PROFILES: Record<Exclude<AgentId, "claude" | "cursor" | "copilot" | "continue">, Profile> = {
   codex: { label: "Codex", command: "codex", keyVars: ["OPENAI_API_KEY", "CODEX_API_KEY"], args: codexArgs },
   gemini: { label: "Gemini CLI", command: "gemini", keyVars: ["GEMINI_API_KEY"], args: geminiArgs },
 };

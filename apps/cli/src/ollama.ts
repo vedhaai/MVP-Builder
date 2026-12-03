@@ -88,6 +88,25 @@ export interface LocalModel {
   model: string;
 }
 
+/** A Continue model block (.continue/models/*.yaml) for a local Ollama model. */
+export function continueOllamaModel(l: LocalModel): string {
+  return `name: MVPB local model
+version: 1.0.0
+schema: v1
+models:
+  - name: ${l.model}
+    provider: ollama
+    model: ${l.model}
+    apiBase: ${l.host}
+    roles:
+      - chat
+      - edit
+      - apply
+    capabilities:
+      - tool_use
+`;
+}
+
 /** Env that points Claude Code at Ollama. Added after scrubbing: the token is a placeholder, not a login. */
 export function claudeOllamaEnv(l: LocalModel): NodeJS.ProcessEnv {
   return { ANTHROPIC_BASE_URL: l.host, ANTHROPIC_AUTH_TOKEN: "ollama", ANTHROPIC_API_KEY: "" };

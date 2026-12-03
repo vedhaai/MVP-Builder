@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Continue support: `mvpb init --agent continue` writes `/mvpb-*` prompts and rules under `.continue/`; with `--ollama` it also writes a local Ollama model block, so the VS Code Continue extension (Agent mode) can drive a build.
 - Local models: `mvpb init --ollama [model]` and `mvpb run --ollama [model]` use a model from your Ollama server with Claude Code or Codex, no API key needed.
 - Generated projects no longer fail on every branch: the coder is told that deploy workflows are manual (or main-only and self-skipping) and that a "docker" CI job needs a verified Dockerfile; the integrity guard flags any workflow that uses cloud credentials or secrets on push/PR.
 - CI now also runs on pushes to `master`.

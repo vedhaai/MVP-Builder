@@ -108,7 +108,7 @@ Every requirement gets scenarios in plain WHEN/THEN form, and every scenario lat
 
 ## Quick start
 
-**You need:** Node.js 20 or higher, git, a GitHub account, and a coding agent: [Claude Code](https://claude.com/claude-code), Codex, Gemini CLI, Cursor or GitHub Copilot. The generated app needs Node.js 22, [pnpm](https://pnpm.io) and Docker (for the local database).
+**You need:** Node.js 20 or higher, git, a GitHub account, and a coding agent: [Claude Code](https://claude.com/claude-code), Codex, Gemini CLI, Cursor, GitHub Copilot or Continue. The generated app needs Node.js 22, [pnpm](https://pnpm.io) and Docker (for the local database).
 
 Install the CLI:
 
@@ -128,7 +128,7 @@ Create a workspace for your coding agent and open it there:
 ```bash
 mkdir my-app && cd my-app
 mvpb init                    # Claude Code (default)
-mvpb init --agent codex      # or: gemini, cursor, copilot
+mvpb init --agent codex      # or: gemini, cursor, copilot, continue
 ```
 
 | Agent | Command style | Files written |
@@ -138,6 +138,7 @@ mvpb init --agent codex      # or: gemini, cursor, copilot
 | Gemini CLI | `/mvpb:start` | `.gemini/commands/mvpb/`, `.agents/mvpb/`, `GEMINI.md`, `AGENTS.md` |
 | Cursor | `/mvpb-start` | `.cursor/commands/`, `.agents/mvpb/`, `AGENTS.md` |
 | GitHub Copilot | `/mvpb-start` | `.github/prompts/`, `.github/copilot-instructions.md`, `.agents/mvpb/`, `AGENTS.md` |
+| Continue | `/mvpb-start` | `.continue/prompts/`, `.continue/rules/`, `.continue/models/` (with `--ollama`), `.agents/mvpb/`, `AGENTS.md` |
 
 Only Claude Code runs the heavy roles in fresh subagents; the others work through the same loop in one session. Now talk to your agent (examples use Claude Code's syntax):
 
@@ -230,7 +231,7 @@ Most of the time you only need the slash commands in Claude Code. The CLI comman
 
 | Command | What it does |
 |---------|--------------|
-| `mvpb init [dir]` | Create the workspace and write the commands and roles for your agent (`--agent claude|codex|gemini|cursor|copilot`; Claude Code also gets subagents). Safe to run again after an upgrade. |
+| `mvpb init [dir]` | Create the workspace and write the commands and roles for your agent (`--agent claude|codex|gemini|cursor|copilot|continue`; Claude Code also gets subagents). Safe to run again after an upgrade. |
 | `mvpb login github` / `logout` | Sign in or out; the token is kept in the OS keychain. |
 | `mvpb provider-check github` | Check what the account can do (creates and removes a throwaway private repo and project). |
 | `mvpb next` | Verify the workspace, then say what the next step is. |

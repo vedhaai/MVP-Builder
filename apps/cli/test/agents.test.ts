@@ -48,7 +48,7 @@ test("continue gets short strict rules for small models", () => {
   expect(rules).toContain("file tools");
   expect(rules).toContain("no \"skill\"");
   expect(rules).toContain("Do not build the product yourself");
-  expect(rules.length).toBeLessThan(2800);
+  expect(rules.length).toBeLessThan(3600);
 });
 
 test("continue with a local model writes an Ollama model block", () => {

@@ -1,12 +1,13 @@
 <p align="center">
   <a href="https://github.com/vedhaai/MVP-Builder">
-    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.10.0/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
+    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.10.1/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
   </a>
 </p>
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@vedhaai/mvp-builder"><img alt="npm version" src="https://img.shields.io/npm/v/@vedhaai/mvp-builder?style=flat-square&color=eb741d" /></a>
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-181820?style=flat-square" />
+  <a href="https://www.npmjs.com/package/@vedhaai/mvp-builder"><img alt="npm total downloads" src="https://img.shields.io/npm/dt/@vedhaai/mvp-builder?style=flat-square&color=181820&label=downloads" /></a>
   <img alt="Node.js 20 or higher" src="https://img.shields.io/badge/node-%E2%89%A520-181820?style=flat-square" />
 </p>
 
@@ -209,7 +210,7 @@ For unattended local runs with Claude Code or Codex, see [Autopilot](#autopilot)
 ## How a build runs
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.10.0/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
+  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@0.10.1/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
 </p>
 
 | # | Step | Who | What happens |

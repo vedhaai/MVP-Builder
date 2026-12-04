@@ -197,14 +197,15 @@ alwaysApply: true
 ---
 
 These rules matter most. Follow them exactly.
+0. The user's requirement is NOT a task for you to build. Your first action is always to run \`mvpb next --json\`. Do not create a website, app, folder or source file from the requirement. Early steps only write the files listed under "outputs" (interview, product spec, plan), then the user must approve the plan. Code is written only in a later story step that \`mvpb next --json\` gives you, inside a repo the CLI created. If you have created project files before running \`mvpb next --json\`, say so and stop.
 1. The only source of truth for what to do next is the output of \`mvpb next --json\`. Run it first and again after every step. Never invent a step, a command or a folder layout of your own.
 2. Do exactly one step, then run \`mvpb done <step>\`. Say a step succeeded only if \`mvpb done\` printed OK. If it prints errors, fix those errors and run it again.
 3. When a file has a schema (product-spec, plan), do not guess its shape: run \`mvpb schema <name> --example\`, copy it and change the values.
-4. Create and edit files with your file tools (create file, edit file). Never write a file with a terminal command (no >, >>, echo, Set-Content or Out-File): on Windows that saves UTF-16 and breaks quotes.
+4. Create and edit files with your file tools (create file, edit file). Never write a file with a terminal command (no >, >>, echo, Set-Content or Out-File): on Windows that saves UTF-16 and breaks quotes. Every terminal command also needs the user's approval, so a shell write is always wrong. If a file tool call fails, retry the same tool with simpler arguments (one file, plain text). If it still fails, stop and tell the user. Never fall back to the terminal to write a file.
 5. Use only the tools you were given. There is no "skill" to read: the role file named by \`mvpb next --json\` is a normal file in .agents/mvpb/roles/.
 6. Do not ask the user for things that are in the requirement. Do not repeat a command that already succeeded.
 7. Never edit .mvpb/, never run \`git push\`, never ask for tokens.
-8. If \`mvpb\` itself fails (command not found, a crash, an error you cannot fix by following these rules), stop. Show the user the exact error and ask them to fix it. Do not build the product yourself, do not write source code, and do not try other tools to get around it.
+8. If \`mvpb\` itself fails (command not found, a crash, an error you cannot fix by following these rules), stop. Show the user the exact error and ask them to fix it. Do not build the product yourself, do not write source code (never write any file that \`mvpb next --json\` did not list under "outputs"), and do not try other tools to get around it.
 `;
 
 const CONTINUE: AgentSpec = {
@@ -213,7 +214,9 @@ const CONTINUE: AgentSpec = {
   rolesDir: SHARED_DIR,
   subagents: false,
   command: (n) => `/mvpb-${n}`,
-  openHint: "Open this folder in VS Code, open the Continue chat in Agent mode, then run /mvpb-start <prompt or @file>.",
+  openHint:
+    "Open this folder in VS Code, open the Continue chat in Agent mode, then run /mvpb-start <prompt or @file>.\n" +
+    "To stop the repeated Accept prompts: in Continue's tools menu set the file tools (create, edit, read) to Automatic. Leave the terminal tool on Ask First.",
   render() {
     const cmd = this.command;
     // .continue/prompts/<name>.md with `invokable: true` are slash commands; text typed after the command is appended.

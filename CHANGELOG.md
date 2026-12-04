@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Continue / local models: the rules file now says the requirement is not a task to build (run `mvpb next --json` first, write only listed outputs, wait for plan approval), forbids falling back to the terminal when a file tool fails, and the init hint explains setting Continue's file tools to Automatic to stop repeated Accept prompts.
 - `mvpb init` with no `--agent` now writes the files for every supported agent at once. Open the folder in Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot or Continue and run that agent's start command; the model is whatever the agent is set to use. `--agent <name>` still writes just one.
 - Hosted Ollama is one step: `mvpb init --agent continue --ollama` asks where Ollama is (this computer or a server address) and for an API key if the server refuses without one; `--ollama-key` / `OLLAMA_API_KEY` do the same in scripts, and the key is written into the Continue model file.
 - CrewAI support: `mvpb init --agent crewai` writes a small runner (`.crewai/mvpb_crew.py`) and `mvpb run --agent crewai` drives a one-agent crew through the build, one fresh process per step, with file tools confined to the workspace and an allow-listed shell (no `git push`, no shell operators). Pick the model with `MVPB_CREW_MODEL` and use that provider's API key.

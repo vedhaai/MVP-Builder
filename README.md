@@ -108,7 +108,7 @@ Every requirement gets scenarios in plain WHEN/THEN form, and every scenario lat
 
 ## Quick start
 
-**You need:** Node.js 20 or higher, git, a GitHub account, and a coding agent: [Claude Code](https://claude.com/claude-code), Codex, Gemini CLI, Cursor, GitHub Copilot or Continue. The generated app needs Node.js 22, [pnpm](https://pnpm.io) and Docker (for the local database).
+**You need:** Node.js 20 or higher, git, a GitHub account, and a coding agent: [Claude Code](https://claude.com/claude-code), Codex, Gemini CLI, Cursor, GitHub Copilot, Continue or CrewAI. The generated app needs Node.js 22, [pnpm](https://pnpm.io) and Docker (for the local database).
 
 Install the CLI:
 
@@ -127,8 +127,8 @@ Create a workspace for your coding agent and open it there:
 
 ```bash
 mkdir my-app && cd my-app
-mvpb init                    # Claude Code (default)
-mvpb init --agent codex      # or: gemini, cursor, copilot, continue
+mvpb init                    # every agent at once (default): open the folder in any of them
+mvpb init --agent codex      # or just one: claude, gemini, cursor, copilot, continue, crewai
 ```
 
 | Agent | Command style | Files written |
@@ -138,6 +138,7 @@ mvpb init --agent codex      # or: gemini, cursor, copilot, continue
 | Gemini CLI | `/mvpb:start` | `.gemini/commands/mvpb/`, `.agents/mvpb/`, `GEMINI.md`, `AGENTS.md` |
 | Cursor | `/mvpb-start` | `.cursor/commands/`, `.agents/mvpb/`, `AGENTS.md` |
 | GitHub Copilot | `/mvpb-start` | `.github/prompts/`, `.github/copilot-instructions.md`, `.agents/mvpb/`, `AGENTS.md` |
+| CrewAI | `mvpb run --agent crewai` | `.crewai/mvpb_crew.py`, `.crewai/requirements.txt`, `.agents/mvpb/`, `AGENTS.md` |
 | Continue | `/mvpb-start` | `.continue/prompts/`, `.continue/rules/`, `.continue/models/` (with `--ollama`), `.agents/mvpb/`, `AGENTS.md` |
 
 Only Claude Code runs the heavy roles in fresh subagents; the others work through the same loop in one session. Now talk to your agent (examples use Claude Code's syntax):
@@ -176,6 +177,8 @@ No paid API is needed: `--ollama` points your coding agent at a model running on
    ```
 
    With no name, one installed model is used automatically; with several, you pick from a numbered list (this needs a terminal, so in a script pass the name).
+
+   **Ollama on a hosted server?** Run the same command. In a terminal, `init` asks where Ollama is: press Enter for this computer, or paste the server address. If the server needs an API key it asks for that too. In a script, pass `--ollama-host https://your-server:11434` and `--ollama-key <key>` (or set `OLLAMA_HOST` and `OLLAMA_API_KEY`). The key is written into `.continue/models/mvpb-ollama.yaml` in this workspace only.
 3. Open the folder in VS Code and open the Continue chat. Pick your model in the model dropdown and switch the chat to **Agent** mode: plain Chat mode cannot run `mvpb` or edit files, and the build needs both.
 4. Run `/mvpb-start "describe the product you want"` (or `/mvpb-start @requirements.md`), then `/mvpb-continue` to resume, `/mvpb-status` for progress, `/mvpb-approve` when a plan or design is ready.
 
@@ -256,7 +259,7 @@ For unattended local runs with Claude Code or Codex, see [Autopilot](#autopilot)
 
 ## Autopilot
 
-`mvpb run` drives a coding agent in headless mode (`--agent claude`, `codex` or `gemini`; Cursor, Copilot and Continue have no headless mode here, use their `/mvpb-start` command in the app) through the whole build, one step at a time, each in a fresh session. It stops at every step that is yours.
+`mvpb run` drives a coding agent in headless mode (`--agent claude`, `codex`, `gemini` or `crewai`; Cursor, Copilot and Continue have no headless mode here, use their `/mvpb-start` command in the app) through the whole build, one step at a time, each in a fresh session. It stops at every step that is yours.
 
 ```bash
 export ANTHROPIC_API_KEY=...        # your own key from the Anthropic Console

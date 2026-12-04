@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
 import { agentSpec } from "../src/agents.js";
 import { agentPrompt } from "../src/autopilot.js";
-import { PlainHeadless, classifyPlainOutput, codexArgs, geminiArgs, scrubEnv } from "../src/headless.js";
+import { PlainHeadless, classifyPlainOutput, codexArgs, crewArgs, geminiArgs, hasHeadless, scrubEnv } from "../src/headless.js";
 import { initWorkspace } from "../src/init.js";
 
 let root: string;
@@ -82,4 +82,30 @@ test("headless runners: args, env scrubbing, API key required, error classificat
   expect(classifyPlainOutput("done", "", 0)).toEqual({ ok: true, text: "done" });
   expect(classifyPlainOutput("", "401 invalid api key", 1).error).toMatchObject({ kind: "auth" });
   expect(classifyPlainOutput("", "429 too many requests", 1).error).toMatchObject({ kind: "spend_cap" });
+});
+
+test("crewai gets a runner script, requirements and the shared roles", () => {
+  initWorkspace(root, "crewai");
+  for (const f of [".crewai/mvpb_crew.py", ".crewai/requirements.txt", ".agents/mvpb/roles/coder.md", "AGENTS.md"]) {
+    expect(existsSync(join(root, f)), f).toBe(true);
+  }
+  expect(existsSync(join(root, ".claude"))).toBe(false);
+  expect(read("AGENTS.md")).toContain("mvpb run --agent crewai");
+  expect(read(".crewai/requirements.txt")).toContain("crewai");
+  expect(hasHeadless("crewai")).toBe(true);
+  expect(crewArgs()).toEqual([".crewai/mvpb_crew.py"]);
+});
+
+test("init with no agent works in every agent at once", () => {
+  initWorkspace(root, "all");
+  for (const f of [
+    ".claude/commands/mvpb/start.md", ".claude/agents/mvpb-reviewer.md",
+    ".agents/skills/mvpb-start/SKILL.md", ".gemini/commands/mvpb/start.toml", ".cursor/commands/mvpb-start.md",
+    ".github/prompts/mvpb-start.prompt.md", ".continue/prompts/mvpb-start.md", ".crewai/mvpb_crew.py",
+    ".agents/mvpb/roles/coder.md", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
+  ]) expect(existsSync(join(root, f)), f).toBe(true);
+  // AGENTS.md is the shared text, and Claude Code imports it; both role folders exist.
+  expect(read("AGENTS.md")).toContain(".agents/mvpb/roles/");
+  expect(read("CLAUDE.md")).toContain("@AGENTS.md");
+  expect(existsSync(join(root, ".claude/skills/mvpb/roles/coder.md"))).toBe(true);
 });

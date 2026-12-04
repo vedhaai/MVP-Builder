@@ -26,9 +26,9 @@ import { listFilesUnder } from "./files.js";
 import { makeHasher } from "./hash.js";
 import { runAutopilot, type AgentRunner, type MvpbRunner } from "./autopilot.js";
 import { ClaudeHeadless } from "./claudeRunner.js";
-import { AGENT_IDS, agentSpec } from "./agents.js";
+import { AGENT_IDS, INIT_TARGETS, agentSpec } from "./agents.js";
 import { PlainHeadless, hasHeadless, headlessIds } from "./headless.js";
-import { chooseOllamaModel, listOllamaModels, ollamaHost, type LocalModel } from "./ollama.js";
+import { connectOllama, type LocalModel } from "./ollama.js";
 import { findManualChanges, resolveManualChanges, workspaceIssues, type Resolution } from "./workspace.js";
 import { rebuildWorkspace } from "./rebuild.js";
 import { pushBranch } from "./push.js";
@@ -137,21 +137,23 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
   program
     .command("init [dir]")
     .description("Create the workspace (empty folder) and write the commands for your coding agent")
-    .option("--agent <name>", `the coding agent to write commands for: ${AGENT_IDS.join(", ")}`, "claude")
+    .option("--agent <name>", `the coding agent to write commands for: ${INIT_TARGETS.join(", ")} (default all: works in any of them)`, "all")
     .option("--ollama [model]", "use a local Ollama model in the agent (claude or codex); omit the name to pick from the installed models")
-    .option("--ollama-host <url>", "Ollama server (default: $OLLAMA_HOST or http://localhost:11434)")
-    .action(async (dir: string | undefined, o: { agent: string; ollama?: string | true; ollamaHost?: string }) => {
+    .option("--ollama-host <url>", "Ollama server (default: $OLLAMA_HOST, else it asks, else http://localhost:11434)")
+    .option("--ollama-key <key>", "API key for a hosted Ollama that needs one (or set OLLAMA_API_KEY)")
+    .action(async (dir: string | undefined, o: { agent: string; ollama?: string | true; ollamaHost?: string; ollamaKey?: string }) => {
       let local: LocalModel | undefined;
       if (o.ollama !== undefined) {
-        if (o.agent !== "claude" && o.agent !== "codex" && o.agent !== "continue") throw new Error("--ollama works with --agent claude, codex or continue.");
-        const host = ollamaHost(process.env, o.ollamaHost);
-        local = { host, model: await chooseOllamaModel(await listOllamaModels(host), o.ollama === true ? undefined : o.ollama) };
+        if (!["all", "claude", "codex", "continue"].includes(o.agent)) throw new Error("--ollama works with --agent all, claude, codex or continue.");
+        local = await connectOllama({ flagHost: o.ollamaHost, flagKey: o.ollamaKey, wantedModel: o.ollama === true ? undefined : o.ollama, out: ctx.out });
       }
       const r = initWorkspace(dir ?? ctx.root, o.agent, local);
       ctx.out((r.created ? "Workspace created" : "Command files regenerated") + ` in ${r.root} for ${agentSpec(r.agent).label}\n${r.openHint}`);
       if (local) {
         ctx.out(
-          o.agent === "claude"
+          o.agent === "all"
+            ? `Local model ${local.model} (Ollama at ${local.host}) is set for Claude Code (.claude/settings.local.json) and Continue (.continue/models/mvpb-ollama.yaml). For Codex start it with: codex --oss --local-provider ollama -m ${local.model}`
+            : o.agent === "claude"
             ? `Local model ${local.model} (Ollama at ${local.host}) is set in .claude/settings.local.json for this workspace.`
             : o.agent === "continue"
             ? `Local model ${local.model} (Ollama at ${local.host}) is in .continue/models/mvpb-ollama.yaml. Pick "${local.model}" in the Continue model dropdown and use Agent mode.`
@@ -508,16 +510,17 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
   program
     .command("run")
     .description(`Autopilot: drive a coding agent (${["claude", ...headlessIds].join(", ")}) headless, API key only, through the whole build; stops at every step that is yours`)
-    .option("--agent <name>", "the coding agent to drive: claude, codex or gemini", "claude")
+    .option("--agent <name>", "the coding agent to drive: claude, codex, gemini or crewai", "claude")
     .option("--ollama [model]", "use a local Ollama model instead of a paid API (claude and codex); omit the name to pick from the installed models")
-    .option("--ollama-host <url>", "Ollama server (default: $OLLAMA_HOST or http://localhost:11434)")
+    .option("--ollama-host <url>", "Ollama server (default: $OLLAMA_HOST, else it asks, else http://localhost:11434)")
+    .option("--ollama-key <key>", "API key for a hosted Ollama that needs one (or set OLLAMA_API_KEY)")
     .option("--requirement <text|@file>", "the product requirement, for the first step")
     .option("--accept-setup-defaults", "accept every default in the setup questions")
     .option("--max-budget-usd <n>", "stop when the agent has spent this much")
     .option("--max-usage-wait-hours <n>", "when a usage/token limit says when it resets, wait up to this long and resume by itself", "12")
     .option("--max-iterations <n>", "stop after this many steps", "500")
     .option("--max-turns <n>", "turns the agent may use for one step", "60")
-    .action(async (o: { agent: string; ollama?: string | true; ollamaHost?: string; requirement?: string; acceptSetupDefaults?: boolean; maxBudgetUsd?: string; maxUsageWaitHours: string; maxIterations: string; maxTurns: string }) => {
+    .action(async (o: { agent: string; ollama?: string | true; ollamaHost?: string; ollamaKey?: string; requirement?: string; acceptSetupDefaults?: boolean; maxBudgetUsd?: string; maxUsageWaitHours: string; maxIterations: string; maxTurns: string }) => {
       if (o.agent !== "claude" && !hasHeadless(o.agent)) {
         const known = (AGENT_IDS as readonly string[]).includes(o.agent);
         throw new Error(
@@ -529,10 +532,9 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
       let local: LocalModel | undefined;
       if (o.ollama !== undefined) {
         if (o.agent === "gemini") throw new Error("--ollama works with --agent claude or codex; Gemini CLI cannot use a local model.");
-        const host = ollamaHost(process.env, o.ollamaHost);
-        const model = await chooseOllamaModel(await listOllamaModels(host), o.ollama === true ? undefined : o.ollama);
-        local = { host, model };
-        ctx.out(`Using local model ${model} from Ollama at ${host}. Small local models often struggle with long agent loops; expect more retries.`);
+        if (o.agent === "crewai") throw new Error("--ollama works with --agent claude or codex. For CrewAI set MVPB_CREW_MODEL=ollama/<model> yourself.");
+        local = await connectOllama({ flagHost: o.ollamaHost, flagKey: o.ollamaKey, wantedModel: o.ollama === true ? undefined : o.ollama, out: ctx.out });
+        ctx.out(`Using model ${local.model} from Ollama at ${local.host}. Small local models often struggle with long agent loops; expect more retries.`);
       }
       let runner: AgentRunner;
       if (hasHeadless(o.agent)) {

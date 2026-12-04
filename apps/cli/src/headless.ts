@@ -8,6 +8,7 @@ import { spawn } from "node:child_process";
 import type { AgentResult, AgentRunner } from "./autopilot.js";
 import { agentEnv, classifyError } from "./claudeRunner.js";
 import { isAgentId, type AgentId } from "./agents.js";
+import { CREW_DIR } from "./crewai.js";
 import type { LocalModel } from "./ollama.js";
 
 /** Environment the agent gets: its own API key, no other logins, no git or cloud tokens. */
@@ -45,11 +46,23 @@ interface Profile {
   command: string;
   keyVars: string[];
   args(prompt: string): string[];
+  /** Extra environment for one run (CrewAI takes the prompt this way, so no shell quoting is involved). */
+  env?(prompt: string): NodeJS.ProcessEnv;
 }
+
+export const crewArgs = (): string[] => [`${CREW_DIR}/mvpb_crew.py`];
 
 const PROFILES: Record<Exclude<AgentId, "claude" | "cursor" | "copilot" | "continue">, Profile> = {
   codex: { label: "Codex", command: "codex", keyVars: ["OPENAI_API_KEY", "CODEX_API_KEY"], args: codexArgs },
   gemini: { label: "Gemini CLI", command: "gemini", keyVars: ["GEMINI_API_KEY"], args: geminiArgs },
+  crewai: {
+    label: "CrewAI",
+    command: process.platform === "win32" ? "python" : "python3",
+    // Any provider CrewAI can use: the key must match MVPB_CREW_MODEL (default gpt-4o, so OpenAI).
+    keyVars: ["OPENAI_API_KEY", "ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "MISTRAL_API_KEY"],
+    args: crewArgs,
+    env: (prompt) => ({ MVPB_CREW_PROMPT: prompt }),
+  },
 };
 
 export type HeadlessId = keyof typeof PROFILES;
@@ -74,7 +87,7 @@ export class PlainHeadless implements AgentRunner {
       const args = this.local && this.id === "codex" ? codexArgs(prompt, this.local.model) : this.p.args(prompt);
       const child = spawn(this.p.command, args, {
         cwd: opts.cwd,
-        env: { ...scrubEnv(this.env), ...(this.local ? { OLLAMA_HOST: this.local.host } : {}) },
+        env: { ...scrubEnv(this.env), ...(this.p.env?.(prompt) ?? {}), ...(this.local ? { OLLAMA_HOST: this.local.host } : {}) },
         shell: process.platform === "win32",
         stdio: ["ignore", "pipe", "pipe"],
       });

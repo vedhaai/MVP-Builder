@@ -9,12 +9,13 @@ import {
   CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, UI_DESIGN_SKILLS, WORKSPACE_AGENTS_MD,
   renderClaudeCode, type GeneratedFile,
 } from "@mvpb/adapter-claude-code";
+import { CREW_DIR, CREW_REQUIREMENTS, CREW_SCRIPT } from "./crewai.js";
 
-export const AGENT_IDS = ["claude", "codex", "gemini", "cursor", "copilot", "continue"] as const;
+export const AGENT_IDS = ["claude", "codex", "gemini", "cursor", "copilot", "continue", "crewai"] as const;
 export type AgentId = (typeof AGENT_IDS)[number];
 
 export interface AgentSpec {
-  id: AgentId;
+  id: AgentId | "all";
   label: string;
   /** Where the role files and design guides are written, workspace-relative. */
   rolesDir: string;
@@ -236,6 +237,24 @@ ${c.body("the text the user typed after the command")}
   },
 };
 
+const CREWAI: AgentSpec = {
+  id: "crewai",
+  label: "CrewAI",
+  rolesDir: SHARED_DIR,
+  subagents: false,
+  // CrewAI has no chat commands: it is driven by the autopilot, one fresh crew per step.
+  command: () => "mvpb run --agent crewai",
+  openHint:
+    "Install CrewAI (pip install -r .crewai/requirements.txt), set MVPB_CREW_MODEL and that provider's API key, then run: mvpb run --agent crewai --requirement \"<prompt or @file>\".",
+  render() {
+    return [
+      ...sharedFiles(SHARED_DIR, this.command),
+      { path: `${CREW_DIR}/mvpb_crew.py`, content: CREW_SCRIPT },
+      { path: `${CREW_DIR}/requirements.txt`, content: CREW_REQUIREMENTS },
+    ];
+  },
+};
+
 const CLAUDE: AgentSpec = {
   id: "claude",
   label: "Claude Code",
@@ -246,13 +265,43 @@ const CLAUDE: AgentSpec = {
   render: renderClaudeCode,
 };
 
-const SPECS: Record<AgentId, AgentSpec> = { claude: CLAUDE, codex: CODEX, gemini: GEMINI, cursor: CURSOR, copilot: COPILOT, continue: CONTINUE };
+const SPECS: Record<AgentId, AgentSpec> = { claude: CLAUDE, codex: CODEX, gemini: GEMINI, cursor: CURSOR, copilot: COPILOT, continue: CONTINUE, crewai: CREWAI };
+
+/**
+ * Everything at once: the files of every agent side by side, so the user runs `mvpb init` once and then
+ * types the start command in whichever agent they open the folder with. The role folders differ
+ * (.claude/skills/mvpb for Claude Code, .agents/mvpb for the rest), so they coexist. The one file that
+ * would collide is AGENTS.md: the shared version wins, and CLAUDE.md imports it as usual.
+ */
+const ALL: AgentSpec = {
+  id: "all",
+  label: "every supported agent",
+  rolesDir: SHARED_DIR,
+  subagents: false,
+  command: (n) => `/mvpb-${n}`,
+  openHint:
+    "Open this folder in your coding agent, then run its start command with your prompt or @file:\n" +
+    "  Claude Code, Gemini CLI: /mvpb:start    Codex: $mvpb-start    Cursor, GitHub Copilot, Continue: /mvpb-start\n" +
+    "  CrewAI (no chat): mvpb run --agent crewai --requirement \"<prompt or @file>\"\n" +
+    "The model is whatever your agent is set to use.",
+  render() {
+    const claude = CLAUDE.render();
+    const others = (["codex", "gemini", "cursor", "copilot", "continue", "crewai"] as const).flatMap((id) => SPECS[id].render());
+    const byPath = new Map<string, GeneratedFile>();
+    // AGENTS.md: the shared text wins (it points at .agents/mvpb, which is written too); CLAUDE.md keeps importing it.
+    for (const f of [...claude, ...others]) if (!byPath.has(f.path) || f.path === "AGENTS.md") byPath.set(f.path, f);
+    return [...byPath.values()];
+  },
+};
+
+export const INIT_TARGETS = ["all", ...AGENT_IDS] as const;
 
 export function isAgentId(s: string): s is AgentId {
   return (AGENT_IDS as readonly string[]).includes(s);
 }
 
 export function agentSpec(id: string): AgentSpec {
-  if (!isAgentId(id)) throw new Error(`Unknown agent "${id}". Choose one of: ${AGENT_IDS.join(", ")}.`);
+  if (id === "all") return ALL;
+  if (!isAgentId(id)) throw new Error(`Unknown agent "${id}". Choose one of: ${INIT_TARGETS.join(", ")}.`);
   return SPECS[id];
 }

@@ -32,12 +32,20 @@ export function parseTags(body: unknown): OllamaModel[] {
     .filter((m): m is OllamaModel => m !== undefined);
 }
 
-export async function listOllamaModels(host: string, fetchImpl: typeof fetch = fetch): Promise<OllamaModel[]> {
+export class OllamaAuthError extends Error {}
+
+export async function listOllamaModels(host: string, fetchImpl: typeof fetch = fetch, apiKey?: string): Promise<OllamaModel[]> {
   let res: Response;
   try {
-    res = await fetchImpl(`${host}/api/tags`, { signal: AbortSignal.timeout(5000) });
+    res = await fetchImpl(`${host}/api/tags`, {
+      signal: AbortSignal.timeout(8000),
+      ...(apiKey ? { headers: { Authorization: `Bearer ${apiKey}` } } : {}),
+    });
   } catch (e) {
     throw new Error(`Could not reach Ollama at ${host} (${(e as Error).message}). Start it with "ollama serve", or pass --ollama-host.`);
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new OllamaAuthError(`Ollama at ${host} wants an API key (answered ${res.status}). Pass --ollama-key <key> or set OLLAMA_API_KEY.`);
   }
   if (!res.ok) throw new Error(`Ollama at ${host} answered ${res.status} to /api/tags.`);
   const models = parseTags(await res.json());
@@ -86,6 +94,45 @@ async function defaultAsk(question: string): Promise<string> {
 export interface LocalModel {
   host: string;
   model: string;
+  /** For a hosted Ollama behind a key; sent as a Bearer token and written into the Continue model block. */
+  apiKey?: string;
+}
+
+/**
+ * One call that gets the user from "I want my Ollama model" to a chosen model on a reachable server.
+ * The address comes from the flag, then OLLAMA_HOST, else (in a terminal) it is asked, else localhost.
+ * The key comes from the flag, then OLLAMA_API_KEY; if the server refuses without one, a terminal is asked.
+ */
+export async function connectOllama(opts: {
+  flagHost?: string | undefined;
+  flagKey?: string | undefined;
+  wantedModel?: string | undefined;
+  env?: NodeJS.ProcessEnv;
+  ask?: (q: string) => Promise<string>;
+  interactive?: boolean;
+  fetchImpl?: typeof fetch;
+  out?: (line: string) => void;
+}): Promise<LocalModel> {
+  const env = opts.env ?? process.env;
+  const ask = opts.ask ?? defaultAsk;
+  const interactive = opts.interactive ?? Boolean(process.stdin.isTTY);
+  const out = opts.out ?? console.log;
+  let typed: string | undefined;
+  if (!opts.flagHost && !env["OLLAMA_HOST"] && interactive) {
+    typed = (await ask(`Where is Ollama? Press Enter for this computer, or paste the server address [${DEFAULT_OLLAMA_HOST}]: `)).trim() || undefined;
+  }
+  const host = ollamaHost(env, opts.flagHost ?? typed);
+  let apiKey = opts.flagKey ?? env["OLLAMA_API_KEY"] ?? undefined;
+  let models: OllamaModel[];
+  try {
+    models = await listOllamaModels(host, opts.fetchImpl, apiKey);
+  } catch (e) {
+    if (!(e instanceof OllamaAuthError) || !interactive) throw e;
+    apiKey = (await ask(`${host} needs an API key. Paste it (it is saved only in this workspace's Continue model file): `)).trim();
+    models = await listOllamaModels(host, opts.fetchImpl, apiKey || undefined);
+  }
+  const model = await chooseOllamaModel(models, opts.wantedModel, ask, interactive, out);
+  return { host, model, ...(apiKey ? { apiKey } : {}) };
 }
 
 /** A Continue model block (.continue/models/*.yaml) for a local Ollama model. */
@@ -97,7 +144,8 @@ models:
   - name: ${l.model}
     provider: ollama
     model: ${l.model}
-    apiBase: ${l.host}
+    apiBase: ${l.host}${l.apiKey ? `
+    apiKey: ${l.apiKey}` : ""}
     roles:
       - chat
       - edit
@@ -109,5 +157,5 @@ models:
 
 /** Env that points Claude Code at Ollama. Added after scrubbing: the token is a placeholder, not a login. */
 export function claudeOllamaEnv(l: LocalModel): NodeJS.ProcessEnv {
-  return { ANTHROPIC_BASE_URL: l.host, ANTHROPIC_AUTH_TOKEN: "ollama", ANTHROPIC_API_KEY: "" };
+  return { ANTHROPIC_BASE_URL: l.host, ANTHROPIC_AUTH_TOKEN: l.apiKey ?? "ollama", ANTHROPIC_API_KEY: "" };
 }

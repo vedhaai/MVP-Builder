@@ -43,7 +43,7 @@ export function initWorkspace(dir: string, agent = "claude", local?: LocalModel)
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, f.content);
   }
-  if (local && spec.id === "claude") {
+  if (local && (spec.id === "claude" || spec.id === "all")) {
     // Claude Code reads env from .claude/settings.local.json (personal, not committed); keep any settings already there.
     const target = join(root, ".claude", "settings.local.json");
     let settings: Record<string, unknown> = {};
@@ -58,7 +58,7 @@ export function initWorkspace(dir: string, agent = "claude", local?: LocalModel)
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, JSON.stringify({ ...settings, env }, null, 2) + "\n");
   }
-  if (local && spec.id === "continue") {
+  if (local && (spec.id === "continue" || spec.id === "all")) {
     const target = join(root, ".continue", "models", "mvpb-ollama.yaml");
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, continueOllamaModel(local));

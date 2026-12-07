@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://www.npmjs.com/package/@vedhaai/mvp-builder"><img alt="npm version" src="https://img.shields.io/npm/v/@vedhaai/mvp-builder?style=flat-square&color=eb741d" /></a>
-  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-181820?style=flat-square" />
+  <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-181820?style=flat-square" />
   <a href="https://www.npmjs.com/package/@vedhaai/mvp-builder"><img alt="npm total downloads" src="https://img.shields.io/npm/dt/@vedhaai/mvp-builder?style=flat-square&color=181820&label=downloads" /></a>
   <img alt="Node.js 20 or higher" src="https://img.shields.io/badge/node-%E2%89%A520-181820?style=flat-square" />
 </p>
@@ -392,4 +392,4 @@ Please read the [decision log](https://github.com/vedhaai/MVP-Builder/blob/maste
 
 ## License
 
-MIT
+Apache-2.0, see [LICENSE](LICENSE) and [NOTICE](NOTICE).

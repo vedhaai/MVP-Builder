@@ -25,7 +25,7 @@
     "type": "git",
     "url": "git+https://github.com/vedhaai/MVP-Builder.git"
   },
-  "license": "MIT",
+  "license": "Apache-2.0",
   "type": "module",
   "bin": {
     "mvpb": "bundle/index.js"
@@ -34,7 +34,8 @@
     "bundle",
     "assets",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "NOTICE"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

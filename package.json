@@ -1,6 +1,7 @@
 {
   "name": "mvp-builder-workspace",
   "private": true,
+  "license": "Apache-2.0",
   "type": "module",
   "packageManager": "pnpm@12.23.0",
   "engines": {

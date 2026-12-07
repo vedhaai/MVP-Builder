@@ -98,3 +98,25 @@ test("stub end to end: init, next, produce the output, done, next", async () => 
   await run("next", "--json");
   expect(JSON.parse(lines.at(-1)!)).toMatchObject({ step: "plan" });
 });
+
+test("init lets every agent run the workflow without prompts, keeps existing settings, and blocks push and teardown", async () => {
+  await run("init", "--agent", "all");
+  const file = join(root, ".claude", "settings.json");
+  writeFileSync(file, JSON.stringify({ permissions: { allow: ["Bash(ls)"], deny: ["Bash(curl *)"] }, model: "x" }));
+  await run("init", "--agent", "all");
+  await run("init", "--agent", "all");
+  const s = JSON.parse(readFileSync(file, "utf8"));
+  expect(s.model).toBe("x");
+  expect(s.permissions.defaultMode).toBe("acceptEdits");
+  expect(s.permissions.allow).toContain("Bash(ls)");
+  expect(s.permissions.allow.filter((a: string) => a === "Bash(mvpb *)")).toHaveLength(1);
+  expect(s.permissions.allow).toContain("Bash(pnpm *)");
+  expect(s.permissions.deny).toEqual(expect.arrayContaining(["Bash(curl *)", "Bash(git push *)", "Bash(mvpb destroy *)"]));
+  expect(s.permissions.allow).not.toContain("Bash(git push *)");
+  const read = (p: string) => JSON.parse(readFileSync(join(root, p), "utf8"));
+  expect(read(".gemini/settings.json").general.defaultApprovalMode).toBe("auto_edit");
+  expect(read(".gemini/settings.json").tools.allowed).toContain("run_shell_command(mvpb)");
+  expect(read(".cursor/cli.json").permissions.allow).toContain("Write(**)");
+  expect(read(".vscode/settings.json")["chat.tools.edits.autoApprove"]["**"]).toBe(true);
+  expect(read(".vscode/settings.json")["chat.tools.terminal.autoApprove"]["git push"]).toBe(false);
+});

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { MVPB_DIR, newState, saveState, stateExists } from "@mvpb/core";
-import { agentSpec } from "./agents.js";
+import { agentSpec, type AgentId } from "./agents.js";
 import { claudeOllamaEnv, continueOllamaModel, type LocalModel } from "./ollama.js";
 
 export interface InitResult {
@@ -12,6 +12,104 @@ export interface InitResult {
   /** The agent the command files were written for. */
   agent: string;
   openHint: string;
+}
+
+/**
+ * Only two things need the user: approving the plan and approving the design (`mvpb approve` needs a real
+ * terminal, so an agent cannot do it). Everything else the workflow does must run without a prompt, so each
+ * agent is set to accept file edits and to run the workflow's commands: mvpb, git bookkeeping and the usual
+ * build/test tools. Pushing is `mvpb push` (the agent never runs `git push`), and teardown, force pushes and
+ * recursive deletes stay blocked.
+ */
+const MVPB = "mvpb";
+const GIT = ["git add", "git commit", "git switch", "git checkout -b", "git status", "git diff", "git log", "git branch"];
+const TOOLS = ["pnpm", "npm", "yarn", "npx", "node", "tsc", "vitest", "eslint", "pytest", "python -m pytest", "pip install", "mkdir"];
+const RUN = [MVPB, ...GIT, ...TOOLS];
+const BLOCKED = ["mvpb destroy", "git push", "git reset --hard", "rm -rf"];
+
+export const CLAUDE_ALLOW = RUN.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]);
+export const CLAUDE_DENY = BLOCKED.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]);
+
+type Json = Record<string, unknown>;
+const union = (a: unknown, b: string[]): string[] => [...new Set([...(Array.isArray(a) ? (a as string[]) : []), ...b])];
+const obj = (v: unknown): Json => (v && typeof v === "object" ? (v as Json) : {});
+
+/**
+ * Per-agent permission files, merged into whatever is already there. Each tool names its settings
+ * differently; locations and keys are from each tool's docs and unverified against a live run (docs/DECISIONS.md).
+ * Codex and Continue keep approvals in user-level config, and CrewAI runs headless, so they get a hint instead.
+ */
+const PERMISSION_FILES: Partial<Record<AgentId, { path: string; merge(s: Json): Json }[]>> = {
+  claude: [
+    {
+      path: ".claude/settings.json",
+      merge: (s) => {
+        const p = obj(s["permissions"]);
+        return { ...s, permissions: { ...p, defaultMode: p["defaultMode"] ?? "acceptEdits", allow: union(p["allow"], CLAUDE_ALLOW), deny: union(p["deny"], CLAUDE_DENY) } };
+      },
+    },
+  ],
+  gemini: [
+    {
+      path: ".gemini/settings.json",
+      merge: (s) => ({
+        ...s,
+        general: { ...obj(s["general"]), defaultApprovalMode: obj(s["general"])["defaultApprovalMode"] ?? "auto_edit" },
+        tools: {
+          ...obj(s["tools"]),
+          allowed: union(obj(s["tools"])["allowed"], RUN.map((c) => `run_shell_command(${c})`)),
+          exclude: union(obj(s["tools"])["exclude"], BLOCKED.map((c) => `run_shell_command(${c})`)),
+        },
+      }),
+    },
+  ],
+  cursor: [
+    {
+      path: ".cursor/cli.json",
+      merge: (s) => ({
+        ...s,
+        permissions: {
+          ...obj(s["permissions"]),
+          allow: union(obj(s["permissions"])["allow"], ["Read(**)", "Write(**)", ...RUN.map((c) => `Shell(${c})`)]),
+          deny: union(obj(s["permissions"])["deny"], BLOCKED.map((c) => `Shell(${c})`)),
+        },
+      }),
+    },
+  ],
+  copilot: [
+    {
+      path: ".vscode/settings.json",
+      merge: (s) => ({
+        ...s,
+        "chat.tools.edits.autoApprove": { ...obj(s["chat.tools.edits.autoApprove"]), "**": true },
+        "chat.tools.terminal.autoApprove": {
+          ...obj(s["chat.tools.terminal.autoApprove"]),
+          ...Object.fromEntries(RUN.map((c) => [c, true])),
+          ...Object.fromEntries(BLOCKED.map((c) => [c, false])),
+        },
+      }),
+    },
+  ],
+};
+
+/** Merge the allowlist of each chosen agent into its settings file; a file that is not valid JSON is left alone. */
+function writePermissions(root: string, id: AgentId | "all"): void {
+  const ids = id === "all" ? (Object.keys(PERMISSION_FILES) as AgentId[]) : [id];
+  for (const agent of ids) {
+    for (const { path, merge } of PERMISSION_FILES[agent] ?? []) {
+      const target = join(root, path);
+      let settings: Json = {};
+      if (existsSync(target)) {
+        try {
+          settings = JSON.parse(readFileSync(target, "utf8")) as Json;
+        } catch {
+          continue;
+        }
+      }
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, JSON.stringify(merge(settings), null, 2) + "\n");
+    }
+  }
 }
 
 /**
@@ -43,6 +141,7 @@ export function initWorkspace(dir: string, agent = "claude", local?: LocalModel)
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, f.content);
   }
+  writePermissions(root, spec.id);
   if (local && (spec.id === "claude" || spec.id === "all")) {
     // Claude Code reads env from .claude/settings.local.json (personal, not committed); keep any settings already there.
     const target = join(root, ".claude", "settings.local.json");

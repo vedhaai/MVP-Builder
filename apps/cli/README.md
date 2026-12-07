@@ -142,6 +142,20 @@ mvpb init --agent codex      # or just one: claude, gemini, cursor, copilot, con
 | CrewAI | `mvpb run --agent crewai` | `.crewai/mvpb_crew.py`, `.crewai/requirements.txt`, `.agents/mvpb/`, `AGENTS.md` |
 | Continue | `/mvpb-start` | `.continue/prompts/`, `.continue/rules/`, `.continue/models/` (with `--ollama`), `.agents/mvpb/`, `AGENTS.md` |
 
+`AGENTS.md` is the shared instruction file; `CLAUDE.md` and `GEMINI.md` import it. The agents read their own files, so they sit side by side in one workspace without clashing. Run `mvpb init` again at any time (for example after upgrading) to regenerate the files; it keeps your build state.
+
+Where to start in each agent:
+
+| Agent | Mode to use |
+|-------|-------------|
+| Claude Code, Codex, Gemini CLI | default |
+| Cursor | Agent chat |
+| GitHub Copilot | Agent mode in Copilot Chat |
+| Continue | **Agent** mode (Chat mode cannot run commands or edit files) |
+| CrewAI | no chat: run `mvpb run --agent crewai --requirement "..."` from a terminal |
+
+The other commands are the same in every agent, with that agent's prefix: `continue` (resume after a break), `status` (progress), `approve` (explains what is waiting for your approval) and `review`.
+
 Only Claude Code runs the heavy roles in fresh subagents; the others work through the same loop in one session. Now talk to your agent (examples use Claude Code's syntax):
 
 - `/mvpb:start "describe the product you want"` (or `/mvpb:start @requirements.md` to point at a document)
@@ -152,6 +166,12 @@ When the plan and the design are ready, the agent will tell you to run `mvpb app
 
 > [!TIP]
 > Prefer to let it run unattended? `mvpb run --requirement "..."` drives your agent headless through the whole build (`--agent claude|codex|gemini`). See [Autopilot](#autopilot).
+
+## Which model does it use?
+
+Whichever model your agent is set to. MVP Builder does not choose your agent or your model, and `mvpb init` does not pick or change it. The model is a setting of the agent: your Copilot model, your Claude or Codex login, or the model you chose in Continue.
+
+A long build needs a model that calls tools reliably. Small models (7B to 8B) often lose the thread. Prefer a larger coding model if you can.
 
 ## Local models (Ollama)
 
@@ -164,7 +184,8 @@ No paid API is needed: `--ollama` points your coding agent at a model running on
 | **Continue** (VS Code extension) | Yes | `mvpb init --agent continue --ollama` writes `.continue/models/mvpb-ollama.yaml` |
 | Claude Code | Yes | `mvpb init --ollama` writes the Ollama endpoint into `.claude/settings.local.json` |
 | Codex | Yes | `mvpb init --agent codex --ollama` prints the command: `codex --oss --local-provider ollama -m <model>` |
-| Gemini CLI, Cursor, GitHub Copilot | No | `--ollama` is refused for these agents |
+| Gemini CLI, Cursor, GitHub Copilot | No | Not configured: `--ollama` is refused for these agents. They use their own model settings. |
+| CrewAI | Manual | Not configured by `--ollama`. Set `MVPB_CREW_MODEL=ollama/<model>` yourself. |
 
 ### Using a local model in VS Code with Continue
 
@@ -281,7 +302,15 @@ It stops for the plan approval, then for the design approval; run `mvpb run` aga
 | `--max-turns <n>` | Turns the agent may use for one step (default 60). |
 | `--max-iterations <n>` | Stop after this many steps (default 500). |
 
+**CrewAI:** install it first (`pip install -r .crewai/requirements.txt`), set `MVPB_CREW_MODEL` (default `gpt-4o`) and that provider's API key, then run `mvpb run --agent crewai --requirement "..."`.
+
 It rides out API outages and rate limits, waits for CI, and waits out a usage limit that names its reset time. Autopilot authenticates with your API key only; it does not use a subscription login. Codex and Gemini report no cost, so `--max-budget-usd` and `--max-turns` do not apply to them.
+
+## What is and is not verified
+
+- **Verified:** `mvpb init` writes the files for every agent. CrewAI's runner was run end to end against a local Ollama model on a small task (it created a file and ran `mvpb`).
+- **Not verified:** the file locations for Codex, Gemini CLI, Cursor, GitHub Copilot and Continue come from each tool's documentation and have not been checked against a live run of each. If an agent does not show the start command, check that agent's documentation for where it reads commands, and tell us.
+- **Not verified:** a complete build with CrewAI, and complete builds on stacks other than the two shipped templates (React with Node/Express, and React with Django, both on Postgres).
 
 ## Commands
 
@@ -289,7 +318,7 @@ Most of the time you only need the slash commands in Claude Code. The CLI comman
 
 | Command | What it does |
 |---------|--------------|
-| `mvpb init [dir]` | Create the workspace and write the commands and roles for your agent (`--agent claude|codex|gemini|cursor|copilot|continue`; Claude Code also gets subagents; `--ollama [model]` sets a local Ollama model for claude, codex or continue). Safe to run again after an upgrade. |
+| `mvpb init [dir]` | Create the workspace and write the commands and roles for your agent (`--agent claude|codex|gemini|cursor|copilot|continue|crewai`; Claude Code also gets subagents; `--ollama [model]` sets a local Ollama model for claude, codex or continue). Safe to run again after an upgrade. |
 | `mvpb login github` / `logout` | Sign in or out; the token is kept in the OS keychain. |
 | `mvpb provider-check github` | Check what the account can do (creates and removes a throwaway private repo and project). |
 | `mvpb next` | Verify the workspace, then say what the next step is. |

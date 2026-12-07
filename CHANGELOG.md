@@ -4,6 +4,9 @@ User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are 
 
 ## Unreleased
 
+## 0.10.5
+- `LICENSE` now names the copyright holder (Vedha AI) instead of the Apache-2.0 template placeholder. No code changes.
+
 ## 0.10.4
 - License changed from MIT to Apache-2.0 (copyright Vedha AI). Versions up to 0.10.3 remain MIT. `LICENSE` and `NOTICE` ship in the package.
 

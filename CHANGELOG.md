@@ -3,6 +3,8 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+
+## 0.10.3
 - Fewer permission prompts: `mvpb init` now writes each agent's settings (Claude Code `.claude/settings.json`, Gemini CLI `.gemini/settings.json`, Cursor `.cursor/cli.json`, Copilot `.vscode/settings.json`) so file edits and the workflow's commands (mvpb, git, pnpm/npm, test tools) run without asking. Only the plan and design approvals need the user. `git push`, `mvpb destroy`, `git reset --hard` and `rm -rf` stay blocked. Existing settings are kept.
 - Continue / local models: the rules file now says the requirement is not a task to build (run `mvpb next --json` first, write only listed outputs, wait for plan approval), forbids falling back to the terminal when a file tool fails, and the init hint explains setting Continue's file tools to Automatic to stop repeated Accept prompts.
 - `mvpb init` with no `--agent` now writes the files for every supported agent at once. Open the folder in Claude Code, Codex, Gemini CLI, Cursor, GitHub Copilot or Continue and run that agent's start command; the model is whatever the agent is set to use. `--agent <name>` still writes just one.

@@ -3,11 +3,13 @@ import { STEPS, type State, type Story, type StepName } from "./schemas.js";
 import { loadState, removeStrayTemp, saveState } from "./state.js";
 import { ActionLog } from "./actions.js";
 import { STEP_DEFS, approvalFiles, baseDir, type Role } from "./steps.js";
-import { MAX_REVIEW_ROUNDS, parseReview } from "./review.js";
+import { MAX_REVIEW_ROUNDS } from "./review.js";
 import type { PlannedStory } from "./schemas.js";
 import { addStories, importPlan } from "./replan.js";
 import { parseSpec, schemaHint } from "./spec.js";
-import { fixStoriesFromFindings, parseStories } from "./stories.js";
+import { parseStories } from "./stories.js";
+import { SATISFIED, SETTLED, blockedClosure } from "./storyGraph.js";
+import { escalate, finishFinalReview, finishFinalTesting, finishPlanReview, finishWaveReview, nextInFinalTesting, type FlowCtx } from "./reviewFlow.js";
 
 export const MAX_ATTEMPTS = 5;
 
@@ -65,27 +67,6 @@ export type DoneResult =
   | { ok: true; next: StepName | "complete"; note?: string }
   | { ok: false; reason: string; missing?: string[] };
 
-const SATISFIED = new Set(["merged", "descoped", "removed", "split"]);
-const SETTLED = SATISFIED;
-
-function blockedClosure(state: State): Set<string> {
-  // every story that is blocked, or depends (transitively) on a blocked one
-  const stories = Object.values(state.stories);
-  const bad = new Set(stories.filter((s) => s.status === "blocked").map((s) => s.id));
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const s of stories) {
-      if (bad.has(s.id) || SETTLED.has(s.status)) continue;
-      if (s.dependsOn.some((d) => bad.has(d))) {
-        bad.add(s.id);
-        changed = true;
-      }
-    }
-  }
-  return bad;
-}
-
 export class Engine {
   constructor(
     readonly root: string,
@@ -104,6 +85,10 @@ export class Engine {
     saveState(this.root, state);
   }
 
+  private flow(): FlowCtx {
+    return { ports: this.ports, save: (s) => this.save(s) };
+  }
+
   /** Decide the next step. Hands out a story by marking it in_progress. */
   next(): NextResult {
     const state = this.state;
@@ -111,7 +96,7 @@ export class Engine {
     if (state.pauseReason && state.escalation) {
       return { kind: "paused", reason: state.pauseReason };
     }
-    if (state.step === "final-testing") return this.nextInFinalTesting(state);
+    if (state.step === "final-testing") return nextInFinalTesting(this.flow(), state);
     if (state.step !== "build") {
       const def = STEP_DEFS[state.step];
       return {
@@ -216,7 +201,7 @@ export class Engine {
     if (target === "wave-review") {
       const w = opts.wave;
       if (w === undefined) return { ok: false, reason: "wave-review needs --wave <n>" };
-      return this.finishWaveReview(state, w);
+      return finishWaveReview(this.flow(), state, w);
     }
 
     if (target !== state.step) {
@@ -240,7 +225,7 @@ export class Engine {
     if (state.step === "handover") {
       return { ok: false, reason: "The handover is done by the CLI: run `mvpb handover`. It writes the report and merges the final documentation." };
     }
-    if (state.step === "final-testing") return this.finishFinalTesting(state);
+    if (state.step === "final-testing") return finishFinalTesting(this.flow(), state);
     const def = STEP_DEFS[state.step];
     const base = baseDir(state);
     const missing = [
@@ -256,10 +241,10 @@ export class Engine {
       }
     }
 
-    if (state.step === "plan-review") return this.finishPlanReview(state, base);
+    if (state.step === "plan-review") return finishPlanReview(this.flow(), state, base);
     if (state.step === "final-review") {
       const verdict = (JSON.parse(this.ports.readFile?.(`${base}/reviews/review-final.json`) ?? "{}") as { verdict?: string }).verdict;
-      if (verdict === "fail") return this.finishFinalReview(state, base);
+      if (verdict === "fail") return finishFinalReview(this.flow(), state, base);
     }
 
     if (state.step === "stories" && this.ports.readFile) {
@@ -286,37 +271,6 @@ export class Engine {
       read: (p: string) => this.ports.readFile?.(p),
       list: (dir: string) => this.ports.listFiles?.(dir) ?? [],
     };
-  }
-
-  /** A failing review sends the design back (max 3 rounds, then the user decides). */
-  private finishPlanReview(state: State, base: string): DoneResult {
-    const path = `${base}/reviews/review-plan.json`;
-    const review = JSON.parse(this.ports.readFile!(path) ?? "{}") as {
-      verdict: string;
-      findings?: { severity: string; message: string }[];
-    };
-    const next = structuredClone(state);
-    if (review.verdict === "fail") {
-      const round = (next.reviewRounds["plan"] ?? 0) + 1;
-      next.reviewRounds["plan"] = round;
-      this.ports.moveFile?.(path, `${base}/reviews/review-plan.round-${round}.json`);
-      const issues = (review.findings ?? []).filter((f) => f.severity !== "minor").map((f) => `${f.severity}: ${f.message}`);
-      if (round >= MAX_REVIEW_ROUNDS) {
-        next.escalation = { checkpoint: "plan" };
-        next.pauseReason = `Plan review failed ${round} times. The user decides: \`mvpb review retry --note "<guidance>"\` for another attempt, or \`mvpb review override --note "<reason>"\` to accept the design as it is.`;
-        this.save(next);
-        return { ok: false, reason: `${next.pauseReason}\n- ${issues.join("\n- ")}` };
-      }
-      next.step = "design";
-      this.save(next);
-      return {
-        ok: false,
-        reason: `Plan review failed (round ${round} of ${MAX_REVIEW_ROUNDS}). Fix the design, then run \`mvpb done design\` and review again:\n- ${issues.join("\n- ")}`,
-      };
-    }
-    next.step = "design-approve";
-    this.save(next);
-    return { ok: true, next: "design-approve" };
   }
 
   /** The user gives guidance and asks for another attempt after a review failed its three rounds. */
@@ -358,150 +312,6 @@ export class Engine {
     this.save(state);
   }
 
-  private escalate(state: State, checkpoint: string, text: string): string {
-    state.escalation = { checkpoint };
-    const accept = checkpoint === "final-testing" ? "." : `, or \`mvpb review override --note "<reason>"\` to accept it as it is.`;
-    state.pauseReason = `${text} The user decides: \`mvpb review retry --note "<guidance>"\` for another attempt${accept}`;
-    return state.pauseReason;
-  }
-
-  /** A wave review: validated, must record blocked stories; a fail sends work back as fix stories. */
-  private finishWaveReview(state: State, w: number): DoneResult {
-    const base = baseDir(state);
-    const path = `${base}/reviews/review-wave-${w}.json`;
-    if (!this.ports.fileExists(path)) return { ok: false, reason: "Missing output", missing: [path] };
-    const text = this.ports.readFile?.(path);
-    let review: ReturnType<typeof parseReview>["review"];
-    if (text !== undefined) {
-      const parsed = parseReview(text, { checkpoint: "wave", requirementIds: [] });
-      if (!parsed.review) return { ok: false, reason: `Invalid output:\n- ${parsed.errors.join("\n- ")}` };
-      review = parsed.review;
-      const left = [...blockedClosure(state)].filter((id) => state.stories[id]?.wave === w);
-      const unlisted = left.filter((id) => !review!.excludedStories.includes(id));
-      if (unlisted.length > 0) {
-        return {
-          ok: false,
-          reason: `Invalid output:\n- the review must list the stories left out of this wave because they are blocked or wait on a blocked one: ${unlisted.join(", ")} (excludedStories)`,
-        };
-      }
-    }
-    const next = structuredClone(state);
-    if (review?.verdict === "fail") {
-      const round = (next.reviewRounds[`wave-${w}`] ?? 0) + 1;
-      next.reviewRounds[`wave-${w}`] = round;
-      this.ports.moveFile?.(path, `${base}/reviews/review-wave-${w}.round-${round}.json`);
-      const issues = review.findings.filter((f) => f.severity !== "minor").map((f) => `${f.severity}: ${f.message}`);
-      if (round >= MAX_REVIEW_ROUNDS) {
-        const reason = this.escalate(next, `wave-${w}`, `Wave ${w} review failed ${round} times.`);
-        this.save(next);
-        return { ok: false, reason: `${reason}\n- ${issues.join("\n- ")}` };
-      }
-      const planned = fixStoriesFromFindings(review.findings, next.stories, {
-        wave: w,
-        label: `wave ${w} review, round ${round}`,
-        layout: String(next.setup["layout"] ?? "monorepo"),
-      });
-      const added = addStories(next, planned);
-      added.state.wavesReviewed = added.state.wavesReviewed.filter((x) => x !== w);
-      this.save(added.state);
-      return {
-        ok: false,
-        reason: `Wave ${w} review failed (round ${round} of ${MAX_REVIEW_ROUNDS}). Fix stories were created: ${added.ids.join(", ")}. Run \`mvpb board sync\`, build them, then the wave is reviewed again.\n- ${issues.join("\n- ")}`,
-      };
-    }
-    if (!next.wavesReviewed.includes(w)) next.wavesReviewed.push(w);
-    this.save(next);
-    return { ok: true, next: "build" };
-  }
-
-  /** The final review failed: fix stories go back into the build, and final testing runs again after. */
-  private finishFinalReview(state: State, base: string): DoneResult {
-    const path = `${base}/reviews/review-final.json`;
-    const review = JSON.parse(this.ports.readFile!(path) ?? "{}") as {
-      findings?: { severity: string; message: string; requirementId?: string; storyId?: string }[];
-    };
-    const next = structuredClone(state);
-    const round = (next.reviewRounds["final"] ?? 0) + 1;
-    next.reviewRounds["final"] = round;
-    this.ports.moveFile?.(path, `${base}/reviews/review-final.round-${round}.json`);
-    // the readiness report belongs to this round too; the next review writes a fresh one
-    if (this.ports.fileExists(`${base}/reports/readiness.json`)) this.ports.moveFile?.(`${base}/reports/readiness.json`, `${base}/reports/readiness.round-${round}.json`);
-    const findings = review.findings ?? [];
-    const issues = findings.filter((f) => f.severity !== "minor").map((f) => `${f.severity}: ${f.message}`);
-    if (round >= MAX_REVIEW_ROUNDS) {
-      const reason = this.escalate(next, "final", `The final review failed ${round} times.`);
-      this.save(next);
-      return { ok: false, reason: `${reason}\n- ${issues.join("\n- ")}` };
-    }
-    const finalWave = next.finalTests ? (next.stories[next.finalTests.storyId]?.wave ?? 0) : 0;
-    const planned = fixStoriesFromFindings(findings, next.stories, {
-      wave: finalWave,
-      label: `final review, round ${round}`,
-      layout: String(next.setup["layout"] ?? "monorepo"),
-    });
-    const added = addStories(next, planned);
-    added.state.step = "build";
-    delete added.state.finalTesting;
-    this.save(added.state);
-    return {
-      ok: false,
-      reason: `The final review failed (round ${round} of ${MAX_REVIEW_ROUNDS}). Fix stories were created: ${added.ids.join(", ")}. Build them; final testing and the review run again after.\n- ${issues.join("\n- ")}`,
-    };
-  }
-
-  /** Final testing is run and measured by the CLI; the agent may not hand-write a passing report. */
-  private finishFinalTesting(state: State): DoneResult {
-    const base = baseDir(state);
-    const path = `${base}/reports/test-report.json`;
-    const ft = state.finalTesting;
-    if (!ft || !this.ports.fileExists(path)) {
-      return { ok: false, reason: "Final testing is run by the CLI: run `mvpb test final`. It runs the tests on a fresh environment and writes the report." };
-    }
-    if (!this.ports.hashFiles) return { ok: false, reason: "Cannot verify the report here." };
-    if (this.ports.hashFiles([path], base) !== ft.hash) {
-      return { ok: false, reason: "The test report was changed after the CLI wrote it. Run `mvpb test final` again." };
-    }
-    if (!ft.ok) {
-      return { ok: false, reason: "The last final test run failed. Fix what it reported (bug stories were created) and run `mvpb test final` again." };
-    }
-    const next = structuredClone(state);
-    next.step = "final-review";
-    this.save(next);
-    return { ok: true, next: "final-review" };
-  }
-
-  private nextInFinalTesting(state: State): NextResult {
-    const def = STEP_DEFS["final-testing"];
-    const finalId = state.finalTests?.storyId;
-    const story = finalId ? state.stories[finalId] : undefined;
-    const cli = (description: string): NextResult => ({ kind: "step", step: "final-testing", role: "cli", description, outputs: [] });
-    if (!story) return cli("Run `mvpb test start`: it creates the story in which the tester writes the final end-to-end tests.");
-    if (story.status === "blocked") {
-      return { kind: "paused", reason: `${story.id} (the final tests) is blocked. Use mvpb unblock ${story.id} --note "<guidance>".` };
-    }
-    if (story.status !== "merged" && story.status !== "descoped") {
-      if (story.status === "todo") {
-        const next = structuredClone(state);
-        next.stories[story.id]!.status = "in_progress";
-        this.save(next);
-      }
-      const waiting = story.status === "in_review";
-      return {
-        kind: "step",
-        step: "build",
-        role: waiting ? "cli" : "tester",
-        description: waiting
-          ? `${story.id} (the final tests) is built and checked. Run \`mvpb done ${story.id}\` to see whether CI is green and merge it.`
-          : def.description,
-        outputs: [],
-        storyId: story.id,
-        wave: story.wave,
-        ...(waiting ? { awaitingMerge: true } : {}),
-      };
-    }
-    return cli("Run `mvpb test final`: it runs the tests on a fresh environment with the audits and writes test-report.json.");
-  }
-
   /** The tester story: end-to-end tests for every spec scenario. Its wave is not reviewed separately. */
   createFinalTestStory(planned: PlannedStory): string {
     const added = addStories(this.state, [planned]);
@@ -528,7 +338,7 @@ export class Engine {
     const round = (state.reviewRounds["final-testing"] ?? 0) + 1;
     state.reviewRounds["final-testing"] = round;
     if (round >= MAX_REVIEW_ROUNDS) {
-      this.escalate(state, "final-testing", `Final testing failed ${round} times.`);
+      escalate(state, "final-testing", `Final testing failed ${round} times.`);
       this.save(state);
       return { ids: [], escalated: true };
     }

@@ -5,3 +5,7 @@ packages:
   - packages/adapters/*
 allowBuilds:
   esbuild: true
+overrides:
+  # Patched releases of dev-only transitive deps (eslint). Drop once eslint ships them.
+  cross-spawn: ">=7.1.1 <8"
+  minimatch: ">=11.0.10"

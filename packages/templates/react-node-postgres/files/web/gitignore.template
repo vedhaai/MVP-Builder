@@ -1,7 +1,0 @@
-node_modules/
-dist/
-.mvpb-results/
-playwright-report/
-test-results/
-*.tsbuildinfo
-.env

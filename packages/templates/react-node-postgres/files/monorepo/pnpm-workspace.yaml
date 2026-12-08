@@ -1,6 +1,0 @@
-packages:
-  - apps/*
-
-# pnpm blocks dependency build scripts unless approved; esbuild (via tsx/vitest) is the only one needed.
-allowBuilds:
-  esbuild: true

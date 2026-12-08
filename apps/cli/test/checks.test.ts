@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { newState, saveState } from "@mvpb/core";
 import { FakeProvider, MemoryTokenStore } from "@mvpb/providers-core";
 import { pollForToken, requestDeviceCode } from "@mvpb/provider-github";
-import { renderTemplate } from "@mvpb/templates";
+import { scaffoldFor } from "./scaffold.js";
 import { parseMvpbConfig, type CommandRunner } from "@mvpb/verify";
 import { buildProgram } from "../src/program.js";
 import type { Services } from "../src/services.js";
@@ -62,7 +62,7 @@ beforeEach(async () => {
   store = new MemoryTokenStore();
   provider = new FakeProvider();
   process.exitCode = undefined;
-  for (const f of renderTemplate({ stack: "react-node-postgres", layout: "monorepo", name: "shop", title: "Shop", owner: "alice" }).main!) {
+  for (const f of scaffoldFor("monorepo").main!) {
     if (f.path === "mvpb.json") {
       mkdirSync(repo, { recursive: true });
       writeFileSync(join(repo, "mvpb.json"), f.content);
@@ -166,16 +166,11 @@ describe("mvpb ci", () => {
   });
 });
 
-describe("template mvpb.json files", () => {
-  test("every rendered mvpb.json is valid for the CLI, in both layouts", () => {
+describe("scaffold fixture mvpb.json files", () => {
+  test("every fixture mvpb.json is valid for the CLI, in both layouts", () => {
     for (const layout of ["monorepo", "separate"] as const) {
-      const repos = renderTemplate({ stack: "react-node-postgres", layout, name: "shop", title: "Shop", owner: "alice" });
-      for (const [role, files] of Object.entries(repos)) {
+      for (const [role, files] of Object.entries(scaffoldFor(layout))) {
         const f = files.find((x) => x.path === "mvpb.json");
-        if (role === "spec") {
-          expect(f).toBeUndefined();
-          continue;
-        }
         const parsed = parseMvpbConfig(f!.content);
         expect(parsed.errors, `${layout}:${role}`).toEqual([]);
         expect(parsed.config!.unit).toMatchObject({ reports: expect.any(Array) });

@@ -1,8 +1,0 @@
-node_modules/
-dist/
-.venv/
-__pycache__/
-.mvpb-results/
-playwright-report/
-test-results/
-.env

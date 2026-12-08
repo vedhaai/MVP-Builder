@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Removed the unused built-in app templates (Node/Express, Django, static site). Since 2026-12-01 the CLI has not generated apps from them: the agent scaffolds the project in the first story. The published package gets smaller. The "generated app" security headers entry below applied to those templates only.
 - Security: on Windows the agent CLIs (`claude`, `codex`, `gemini`) are no longer started through a shell with the prompt on the command line, which let shell characters in a prompt run commands. Real programs are started directly; `.cmd` shims get the prompt on stdin and only safe, quoted arguments.
 - Dependencies: dev-only `cross-spawn` and `minimatch` pinned to patched versions (no known advisories in `pnpm audit`).
 - Security: the agent now gets an allow-list environment (its API key plus what a shell needs) instead of everything except known tokens. Pass more on purpose with `MVPB_AGENT_ENV_PASS=NAME,NAME`. Claude Code also gets an explicit deny list (`git push/remote/config/clone`, publishing, registry logins, `mvpb destroy`, `rm -rf`). `MVPB_CODEX_NETWORK=0` turns off Codex's sandbox network access.

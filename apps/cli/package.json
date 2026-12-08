@@ -1,6 +1,6 @@
 {
   "name": "@vedhaai/mvp-builder",
-  "version": "0.10.5",
+  "version": "0.11.0",
   "description": "MVP Builder: turn a plain-language requirement into a working MVP, driven from your coding agent",
   "keywords": [
     "mvp",
@@ -48,17 +48,17 @@
     "@azure/msal-node": "^7.2.3",
     "@napi-rs/keyring": "^2.1.2",
     "commander": "^15.1.0",
-    "zod": "^4.6.7",
-    "octokit": "^5.0.5"
+    "octokit": "^5.0.5",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2",
     "@mvpb/adapter-claude-code": "workspace:*",
     "@mvpb/core": "workspace:*",
     "@mvpb/provider-github": "workspace:*",
     "@mvpb/providers-core": "workspace:*",
     "@mvpb/templates": "workspace:*",
-    "@mvpb/verify": "workspace:*"
+    "@mvpb/verify": "workspace:*",
+    "esbuild": "^0.28.2"
   },
   "publishConfig": {
     "access": "public"

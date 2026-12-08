@@ -4,9 +4,9 @@
  * keys and error wording are unverified against a live run, so parsing is defensive and the
  * classification is a pure function with tests.
  */
-import { spawn } from "node:child_process";
 import type { AgentError, AgentResult, AgentRunner } from "./autopilot.js";
 import { claudeOllamaEnv, type LocalModel } from "./ollama.js";
+import { launch, resolveLaunch } from "./spawnSafe.js";
 
 export const ALLOWED_TOOLS = [
   "Read", "Edit", "Write", "Glob", "Grep", "Task",
@@ -36,10 +36,11 @@ export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return out;
 }
 
-export function claudeArgs(prompt: string, maxTurns: number, model?: string): string[] {
+/** `viaStdin`: leave the prompt out of the arguments (a .cmd shim on Windows gets it on stdin, never through cmd.exe). */
+export function claudeArgs(prompt: string, maxTurns: number, model?: string, viaStdin = false): string[] {
   return [
     ...(model ? ["--model", model] : []),
-    "-p", prompt,
+    ...(viaStdin ? ["-p"] : ["-p", prompt]),
     "--output-format", "json",
     "--max-turns", String(maxTurns),
     "--permission-mode", "dontAsk",
@@ -133,12 +134,19 @@ export class ClaudeHeadless implements AgentRunner {
   run(prompt: string, opts: { cwd: string; maxTurns: number }): Promise<AgentResult> {
     if (!this.local) ClaudeHeadless.requireApiKey(this.env);
     return new Promise((resolve) => {
-      const child = spawn(this.command, claudeArgs(prompt, opts.maxTurns, this.local?.model), {
-        cwd: opts.cwd,
-        env: { ...agentEnv(this.env), ...(this.local ? claudeOllamaEnv(this.local) : {}) },
-        shell: process.platform === "win32",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const l = resolveLaunch(this.command, this.env);
+      let child;
+      try {
+        child = launch(l, claudeArgs(prompt, opts.maxTurns, this.local?.model, l.batch), {
+          cwd: opts.cwd,
+          env: { ...agentEnv(this.env), ...(this.local ? claudeOllamaEnv(this.local) : {}) },
+          ...(l.batch ? { stdin: prompt } : {}),
+        });
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        resolve({ ok: false, text: message, error: { kind: "failed", message: `could not start ${this.command}: ${message}` } });
+        return;
+      }
       let out = "";
       let err = "";
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));

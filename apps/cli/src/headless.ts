@@ -4,22 +4,23 @@
  * cost, so `--max-budget-usd` cannot stop them. Flags and error wording are from each tool's docs
  * and unverified against a live run; classification reuses the tested text classifier.
  */
-import { spawn } from "node:child_process";
 import type { AgentResult, AgentRunner } from "./autopilot.js";
 import { agentEnv, classifyError } from "./claudeRunner.js";
 import { isAgentId, type AgentId } from "./agents.js";
 import { CREW_DIR } from "./crewai.js";
 import type { LocalModel } from "./ollama.js";
+import { launch, resolveLaunch } from "./spawnSafe.js";
 
 /** Environment the agent gets: its own API key, no other logins, no git or cloud tokens. */
 export const scrubEnv = agentEnv;
 
-export function codexArgs(prompt: string, model?: string): string[] {
+/** `viaStdin` (a .cmd shim on Windows): the prompt is not an argument; `-` makes codex read it from stdin. */
+export function codexArgs(prompt: string, model?: string, viaStdin = false): string[] {
   return [
     "exec", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "--skip-git-repo-check",
     // --oss runs Codex against a local Ollama server
     ...(model ? ["--oss", "--local-provider", "ollama", "-m", model] : []),
-    prompt,
+    viaStdin ? "-" : prompt,
   ];
 }
 
@@ -30,8 +31,8 @@ export const GEMINI_ALLOWED_TOOLS = [
   ...["python", "python3", "pip", "pytest", "uv", "dotnet", "go", "cargo", "mvn", "gradle", "bundle", "rails", "composer", "php", "docker", "yarn", "bun"].map((c) => `run_shell_command(${c})`),
 ];
 
-export function geminiArgs(prompt: string): string[] {
-  return ["-p", prompt, "--allowed-tools", ...GEMINI_ALLOWED_TOOLS];
+export function geminiArgs(prompt: string, viaStdin = false): string[] {
+  return [...(viaStdin ? [] : ["-p", prompt]), "--allowed-tools", ...GEMINI_ALLOWED_TOOLS];
 }
 
 /** Plain-text output: exit 0 is success; otherwise the message is classified the same way as Claude's. */
@@ -45,7 +46,9 @@ interface Profile {
   label: string;
   command: string;
   keyVars: string[];
-  args(prompt: string): string[];
+  args(prompt: string, viaStdin?: boolean): string[];
+  /** True when the prompt reaches the agent on stdin when it needs a .cmd shim (CrewAI takes it in the environment instead). */
+  stdinOk?: boolean;
   /** Extra environment for one run (CrewAI takes the prompt this way, so no shell quoting is involved). */
   env?(prompt: string): NodeJS.ProcessEnv;
 }
@@ -53,8 +56,8 @@ interface Profile {
 export const crewArgs = (): string[] => [`${CREW_DIR}/mvpb_crew.py`];
 
 const PROFILES: Record<Exclude<AgentId, "claude" | "cursor" | "copilot" | "continue">, Profile> = {
-  codex: { label: "Codex", command: "codex", keyVars: ["OPENAI_API_KEY", "CODEX_API_KEY"], args: codexArgs },
-  gemini: { label: "Gemini CLI", command: "gemini", keyVars: ["GEMINI_API_KEY"], args: geminiArgs },
+  codex: { label: "Codex", command: "codex", keyVars: ["OPENAI_API_KEY", "CODEX_API_KEY"], args: (prompt, viaStdin) => codexArgs(prompt, undefined, viaStdin), stdinOk: true },
+  gemini: { label: "Gemini CLI", command: "gemini", keyVars: ["GEMINI_API_KEY"], args: geminiArgs, stdinOk: true },
   crewai: {
     label: "CrewAI",
     command: process.platform === "win32" ? "python" : "python3",
@@ -84,13 +87,21 @@ export class PlainHeadless implements AgentRunner {
 
   run(prompt: string, opts: { cwd: string; maxTurns: number }): Promise<AgentResult> {
     return new Promise((resolve) => {
-      const args = this.local && this.id === "codex" ? codexArgs(prompt, this.local.model) : this.p.args(prompt);
-      const child = spawn(this.p.command, args, {
-        cwd: opts.cwd,
-        env: { ...scrubEnv(this.env), ...(this.p.env?.(prompt) ?? {}), ...(this.local ? { OLLAMA_HOST: this.local.host } : {}) },
-        shell: process.platform === "win32",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
+      const l = resolveLaunch(this.p.command, this.env);
+      const viaStdin = l.batch && !!this.p.stdinOk;
+      const args = this.id === "codex" ? codexArgs(prompt, this.local?.model, viaStdin) : this.p.args(prompt, viaStdin);
+      let child;
+      try {
+        child = launch(l, args, {
+          cwd: opts.cwd,
+          env: { ...scrubEnv(this.env), ...(this.p.env?.(prompt) ?? {}), ...(this.local ? { OLLAMA_HOST: this.local.host } : {}) },
+          ...(viaStdin ? { stdin: prompt } : {}),
+        });
+      } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
+        resolve({ ok: false, text: message, error: { kind: "failed", message: `could not start ${this.p.command}: ${message}` } });
+        return;
+      }
       let out = "";
       let err = "";
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));

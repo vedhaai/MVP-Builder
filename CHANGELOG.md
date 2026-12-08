@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Security: on Windows the agent CLIs (`claude`, `codex`, `gemini`) are no longer started through a shell with the prompt on the command line, which let shell characters in a prompt run commands. Real programs are started directly; `.cmd` shims get the prompt on stdin and only safe, quoted arguments.
 
 ## 0.10.5
 - `LICENSE` now names the copyright holder (Vedha AI) instead of the Apache-2.0 template placeholder. No code changes.

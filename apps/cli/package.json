@@ -42,7 +42,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "bundle": "node bundle.mjs",
-    "prepack": "node ../../scripts/sync-readme.mjs && pnpm build && node bundle.mjs"
+    "prepack": "node ../../scripts/sync-readme.mjs && pnpm build && node bundle.mjs",
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@azure/msal-node": "^7.2.3",

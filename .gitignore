@@ -7,3 +7,6 @@ dist/
 apps/cli/bundle/
 
 apps/cli/assets/
+
+# test coverage output
+coverage/

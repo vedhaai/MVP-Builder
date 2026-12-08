@@ -83,3 +83,24 @@ describe("login and logout", () => {
     expect((await request(app).get("/me").set("Cookie", "sid=garbage")).status).toBe(401);
   });
 });
+
+describe("hardening", () => {
+  test("sends no-sniff, no-store and a locked-down CSP on every response", async () => {
+    const res = await request(app).get("/health");
+    expect(res.headers["x-content-type-options"]).toBe("nosniff");
+    expect(res.headers["cache-control"]).toBe("no-store");
+    expect(res.headers["content-security-policy"]).toContain("frame-ancestors 'none'");
+    expect(res.headers["strict-transport-security"]).toBeUndefined();
+    expect((await request(buildApp(pool, { production: true })).get("/health")).headers["strict-transport-security"]).toContain("max-age=");
+  });
+
+  test("answers 429 after too many wrong passwords, and a right one clears the count", async () => {
+    const strict = buildApp(pool, { loginFailureLimit: 3 });
+    await register();
+    const login = (password: string) => request(strict).post("/auth/login").send({ email: creds.email, password });
+    expect((await login("wrong password 1")).status).toBe(401);
+    expect((await login("correct horse")).status).toBe(200);
+    for (let i = 0; i < 3; i++) expect((await login(`wrong password ${i}`)).status).toBe(401);
+    expect((await login("correct horse")).status).toBe(429);
+  });
+});

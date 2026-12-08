@@ -1,6 +1,7 @@
 import express, { type ErrorRequestHandler, type Request, type Response } from "express";
 import type pg from "pg";
 import { hashPassword, hashToken, newToken, verifyPassword } from "./auth.js";
+import { FailureLimiter } from "./limiter.js";
 
 const COOKIE = "sid";
 const SESSION_DAYS = 7;
@@ -8,7 +9,12 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export interface AppOptions {
   production?: boolean;
+  /** Wrong-password tries allowed per address and email in 15 minutes before login answers 429. Default 10. */
+  loginFailureLimit?: number;
 }
+
+/** A real hash of a throwaway password, so a login for an unknown email takes as long as a known one. */
+const DUMMY_HASH = hashPassword("not-a-real-password");
 
 interface Credentials {
   email: string;
@@ -35,7 +41,17 @@ function cookieValue(header: string | undefined, name: string): string | undefin
 export function buildApp(pool: pg.Pool, options: AppOptions = {}) {
   const app = express();
   app.disable("x-powered-by");
-  app.use(express.json());
+  // This service only speaks JSON: lock down what a browser may do with a response.
+  app.use((_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "no-referrer");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
+    res.setHeader("Cache-Control", "no-store");
+    if (options.production) res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+    next();
+  });
+  app.use(express.json({ limit: "100kb" }));
+  const failures = new FailureLimiter(options.loginFailureLimit ?? 10, 15 * 60_000);
   const secure = options.production ? "; Secure" : "";
 
   const setSession = (res: Response, token: string, maxAge: number) =>
@@ -92,12 +108,22 @@ export function buildApp(pool: pg.Pool, options: AppOptions = {}) {
     const creds = readCredentials(req.body);
     const fail = () => res.status(401).json({ error: "Wrong email or password." });
     if (!creds) return fail();
+    const key = `${req.ip ?? ""}|${creds.email}`;
+    if (failures.blocked(key)) {
+      res.status(429).json({ error: "Too many wrong tries. Wait a few minutes and try again." });
+      return;
+    }
     const result = await pool.query<{ id: string; password_hash: string }>(
       "select id, password_hash from users where email = $1",
       [creds.email],
     );
     const user = result.rows[0];
-    if (!user || !(await verifyPassword(creds.password, user.password_hash))) return fail();
+    const ok = await verifyPassword(creds.password, user ? user.password_hash : await DUMMY_HASH);
+    if (!user || !ok) {
+      failures.fail(key);
+      return fail();
+    }
+    failures.clear(key);
     await startSession(res, user.id);
     res.json({ id: user.id, email: creds.email });
   });

@@ -82,3 +82,24 @@ def test_me_needs_a_session(client: Client) -> None:
     assert client.get("/me").status_code == 401
     client.cookies["sid"] = "garbage"
     assert client.get("/me").status_code == 401
+
+
+def test_every_response_is_locked_down_for_a_browser(client: Client) -> None:
+    res = client.get("/health")
+    assert res["X-Content-Type-Options"] == "nosniff"
+    assert res["Cache-Control"] == "no-store"
+    assert "frame-ancestors 'none'" in res["Content-Security-Policy"]
+    assert res["Referrer-Policy"] == "no-referrer"
+
+
+def test_login_answers_429_after_too_many_wrong_passwords_and_a_right_one_clears_the_count(
+    client: Client, settings: Any
+) -> None:
+    settings.LOGIN_FAILURE_LIMIT = 3
+    register(client)
+    wrong = {**CREDS, "password": "wrong password"}
+    assert post(Client(), "/auth/login", wrong).status_code == 401
+    assert post(Client(), "/auth/login", CREDS).status_code == 200
+    for _ in range(3):
+        assert post(Client(), "/auth/login", wrong).status_code == 401
+    assert post(Client(), "/auth/login", CREDS).status_code == 429

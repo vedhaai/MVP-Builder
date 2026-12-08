@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 import secrets
+import time
 from datetime import timedelta
 from typing import Any
 
@@ -17,6 +18,37 @@ from .models import Session, User
 COOKIE = "sid"
 SESSION_DAYS = 7
 EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+
+# A real hash of a throwaway password, so a login for an unknown email takes as long as a known one.
+DUMMY_HASH = make_password("not-a-real-password")
+
+# Wrong-password tries per address and email, in this process only (a fleet needs a shared store).
+FAILURE_WINDOW_SECONDS = 15 * 60
+_failures: dict[str, tuple[int, float]] = {}
+
+
+def reset_login_failures() -> None:
+    _failures.clear()
+
+
+def login_blocked(key: str) -> bool:
+    entry = _failures.get(key)
+    if entry is None:
+        return False
+    count, reset_at = entry
+    if reset_at <= time.monotonic():
+        del _failures[key]
+        return False
+    return count >= settings.LOGIN_FAILURE_LIMIT
+
+
+def note_login_failure(key: str) -> None:
+    now = time.monotonic()
+    if len(_failures) > 10_000:
+        for k in [k for k, (_, reset_at) in _failures.items() if reset_at <= now]:
+            del _failures[k]
+    count, reset_at = _failures.get(key, (0, 0.0))
+    _failures[key] = (count + 1, reset_at) if reset_at > now else (1, now + FAILURE_WINDOW_SECONDS)
 
 
 def error(message: str, status: int) -> JsonResponse:
@@ -107,9 +139,15 @@ def login(request: HttpRequest) -> JsonResponse:
     if creds is None:
         return error("Wrong email or password.", 401)
     email, password = creds
+    key = f"{request.META.get('REMOTE_ADDR', '')}|{email}"
+    if login_blocked(key):
+        return error("Too many wrong tries. Wait a few minutes and try again.", 429)
     user = User.objects.filter(email=email).first()
-    if user is None or not check_password(password, user.password_hash):
+    ok = check_password(password, user.password_hash if user else DUMMY_HASH)
+    if user is None or not ok:
+        note_login_failure(key)
         return error("Wrong email or password.", 401)
+    _failures.pop(key, None)
     response = JsonResponse({"id": str(user.id), "email": user.email})
     start_session(response, user)
     return response

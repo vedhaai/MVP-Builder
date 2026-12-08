@@ -12,8 +12,8 @@ Status: APPROVED. M0-M3 done, M4-M6 done (live GitHub confirmation, Actions run 
 | 5 | Design artifacts need user approval? | Reviewer only; scope-changing design requires re-approval |
 | 6 | Keychain library | @napi-rs/keyring (verify maintained; record in DECISIONS.md) |
 | 7 | Slash command form | Verify in M2 whether `/mvpb:x` needs a plugin; else project commands |
-| 8 | npm package name | `mvp-builder` placeholder; check availability |
-| 9 | OAuth client IDs (Entra app, GitHub OAuth App) | User registers; CLI reads from config/env until published |
+| 8 | npm package name | RESOLVED: published as `@vedhaai/mvp-builder` (release workflow publishes with provenance and attaches an SBOM) |
+| 9 | OAuth client IDs (Entra app, GitHub OAuth App) | GitHub: RESOLVED, registered (public ID is the CLI default, override with `MVPB_GITHUB_CLIENT_ID`). Entra: not needed until Azure DevOps exists |
 | 10 | Package manager/Node | pnpm, Node 22 LTS |
 
 ## Milestones (spec section 22)

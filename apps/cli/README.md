@@ -103,7 +103,7 @@ Every requirement gets scenarios in plain WHEN/THEN form, and every scenario lat
 
 **vs. asking an agent for the whole app in one chat.** One chat has no plan to check against, no independent tests and no memory beyond its context window. MVP Builder keeps the plan, the board and the test results outside the agent, and rebuilds a clean context for each piece of work.
 
-**vs. app generators and templates.** A template gives you the same app every time. MVP Builder starts from a solid template (auth, migrations, CI, a design system) and then builds *your* features on top of it, each one traced from requirement to story to scenario to passing test.
+**vs. app generators and templates.** A template gives you the same app every time. MVP Builder has no fixed template: your agent scaffolds the project in the first story, in the technology you chose, and then builds *your* features on top of it, each one traced from requirement to story to scenario to passing test.
 
 **vs. doing it all by hand.** It is the process of a careful small team (product spec, design review, small pull requests, CI, final testing) run for you, with every decision written down.
 
@@ -175,58 +175,15 @@ A long build needs a model that calls tools reliably. Small models (7B to 8B) of
 
 ## Local models (Ollama)
 
-No paid API is needed: `--ollama` points your coding agent at a model running on your own machine through [Ollama](https://ollama.com). Nothing leaves your computer.
+No paid API is needed: `--ollama` points your coding agent at a model running on your own machine through [Ollama](https://ollama.com). Nothing is sent to a cloud model.
 
-**You need:** Ollama running (`ollama serve`) with at least one model pulled (for example `ollama pull qwen3-coder`). The server is `http://localhost:11434` unless you set `OLLAMA_HOST` or pass `--ollama-host <url>`.
+```bash
+mvpb init --ollama                     # Claude Code: lists your installed models and asks which one
+mvpb init --agent continue --ollama    # Continue (VS Code extension)
+mvpb init --agent codex --ollama       # Codex: prints the command to start it
+```
 
-| Agent | Local model | How |
-|-------|-------------|-----|
-| **Continue** (VS Code extension) | Yes | `mvpb init --agent continue --ollama` writes `.continue/models/mvpb-ollama.yaml` |
-| Claude Code | Yes | `mvpb init --ollama` writes the Ollama endpoint into `.claude/settings.local.json` |
-| Codex | Yes | `mvpb init --agent codex --ollama` prints the command: `codex --oss --local-provider ollama -m <model>` |
-| Gemini CLI, Cursor, GitHub Copilot | No | Not configured: `--ollama` is refused for these agents. They use their own model settings. |
-| CrewAI | Manual | Not configured by `--ollama`. Set `MVPB_CREW_MODEL=ollama/<model>` yourself. |
-
-### Using a local model in VS Code with Continue
-
-1. Install the **Continue** extension in VS Code, and start Ollama.
-2. Create an empty folder (`init` refuses a folder that already has files) and set it up:
-
-   ```bash
-   mkdir my-app && cd my-app
-   mvpb init --agent continue --ollama            # lists your installed models and asks which one
-   mvpb init --agent continue --ollama qwen2.5:7b # or name one (it must be installed)
-   ```
-
-   With no name, one installed model is used automatically; with several, you pick from a numbered list (this needs a terminal, so in a script pass the name).
-
-   **Ollama on a hosted server?** Run the same command. In a terminal, `init` asks where Ollama is: press Enter for this computer, or paste the server address. If the server needs an API key it asks for that too. In a script, pass `--ollama-host https://your-server:11434` and `--ollama-key <key>` (or set `OLLAMA_HOST` and `OLLAMA_API_KEY`). The key is written into `.continue/models/mvpb-ollama.yaml` in this workspace only.
-3. Open the folder in VS Code and open the Continue chat. Pick your model in the model dropdown and switch the chat to **Agent** mode: plain Chat mode cannot run `mvpb` or edit files, and the build needs both.
-4. Run `/mvpb-start "describe the product you want"` (or `/mvpb-start @requirements.md`), then `/mvpb-continue` to resume, `/mvpb-status` for progress, `/mvpb-approve` when a plan or design is ready.
-
-`init` writes these Continue files into the workspace:
-
-| File | Purpose |
-|------|---------|
-| `.continue/prompts/mvpb-*.md` | The slash commands (`start`, `continue`, `status`, `approve`, `review`), each marked `invokable: true` |
-| `.continue/rules/mvpb.md` | An always-on rule carrying the workspace instructions (same text as `AGENTS.md`) |
-| `.continue/rules/mvpb-local-model.md` | Eight short, strict rules for small models: follow `mvpb next --json`, one step at a time, copy `mvpb schema <name> --example`, create files with file tools (never shell redirects), and claim success only when `mvpb done` says OK, and stop and report if `mvpb` itself fails |
-| `.continue/models/mvpb-ollama.yaml` | Your Ollama model: provider `ollama`, the host you chose, roles `chat`, `edit` and `apply`, capability `tool_use` |
-| `.agents/mvpb/`, `AGENTS.md` | The role files and design guides the commands read |
-
-The model file is only written when you pass `--ollama`. Running `init` again in the same workspace regenerates the files (use it to switch models).
-
-> [!NOTE]
-> Continue works the whole build in one chat session (it has no subagents), and `mvpb run` cannot drive it. Small local models (7B-8B) often struggle with long agent loops; expect retries, and prefer a larger coding model with tool-use support if your hardware allows. The Continue file locations are written from Continue's documentation and have not been checked against every Continue release.
-
-**Tips for local models**
-
-- **Pick a model that really calls tools.** In Ollama, `ollama show <model>` should list `tools`, and a test request should return a structured tool call, not JSON printed as text. Models that only print the call (some coder and base builds) will show code blocks and never run anything.
-- **Fewer permission prompts.** In Continue's tools menu (the wrench icon above the input box), set read, create-file, edit-file, list and search to *Automatic*. Leave the terminal tool on *Ask first* if you want to approve shell commands.
-- **Windows file encoding.** MVP Builder reads UTF-8, UTF-8 with a BOM, and UTF-16 files alike, because shell redirects on Windows write UTF-16. The rules file also tells the model to use file tools.
-- **When a file fails its check**, `mvpb done` prints the errors plus the exact command that prints a valid example. `mvpb schema product-spec --example` and `mvpb schema plan --example` give a small file to copy and edit, and `mvpb next --json` carries a `hint` for the steps that need one.
-
-For unattended local runs with Claude Code or Codex, see [Autopilot](#autopilot).
+Claude Code, Codex and Continue support it. Small models (7B to 8B) often lose the thread on a long build, so prefer a larger coding model that really calls tools. The full guide, with the Continue walkthrough, hosted Ollama servers and tips, is in [docs/LOCAL-MODELS.md](https://github.com/vedhaai/MVP-Builder/blob/master/docs/LOCAL-MODELS.md).
 
 ## How a build runs
 
@@ -310,7 +267,7 @@ It rides out API outages and rate limits, waits for CI, and waits out a usage li
 
 - **Verified:** `mvpb init` writes the files for every agent. CrewAI's runner was run end to end against a local Ollama model on a small task (it created a file and ran `mvpb`).
 - **Not verified:** the file locations for Codex, Gemini CLI, Cursor, GitHub Copilot and Continue come from each tool's documentation and have not been checked against a live run of each. If an agent does not show the start command, check that agent's documentation for where it reads commands, and tell us.
-- **Not verified:** a complete build with CrewAI, and complete builds on stacks other than the two shipped templates (React with Node/Express, and React with Django, both on Postgres).
+- **Not verified:** a complete build with CrewAI, and complete real builds on any stack. The repository's end-to-end tests are simulated (a fake GitHub, and a stand-in for the agent that writes a React with Node/Express app).
 
 ## Commands
 
@@ -331,7 +288,7 @@ Most of the time you only need the slash commands in Claude Code. The CLI comman
 | `mvpb unblock <story>` | Retry a blocked story with your guidance. |
 | `mvpb verify [--rebuild]` | Reconcile state against reality; `--rebuild` recovers `.mvpb/` from the board and git. |
 | `mvpb handover` | Write the handover report and run guide and finish the build. |
-| `mvpb preview` | Optional: deploy a preview to Azure (no stored secrets, one removable resource group). |
+| `mvpb preview` | Optional, **experimental**: deploy a preview to Azure (no stored secrets, one removable resource group). Tested against a simulated Azure only, not yet run on a real subscription. |
 
 Run `mvpb --help` for everything.
 
@@ -364,31 +321,13 @@ cd my-app && mvpb init        # refreshes the commands, roles and subagents in a
 ## Documentation
 
 → [Product and build plan](https://github.com/vedhaai/MVP-Builder/blob/master/docs/PLAN.md)<br />
+→ [Architecture](https://github.com/vedhaai/MVP-Builder/blob/master/docs/ARCHITECTURE.md): how the packages fit together<br />
+→ [Local models](https://github.com/vedhaai/MVP-Builder/blob/master/docs/LOCAL-MODELS.md): Ollama with Claude Code, Codex or Continue<br />
 → [Decision log](https://github.com/vedhaai/MVP-Builder/blob/master/docs/DECISIONS.md): every choice and why it was made
 
 ## Contributing
 
-MVP Builder is a pnpm workspace:
-
-```text
-apps/cli                 the mvpb command (published as @vedhaai/mvp-builder)
-packages/core            the state machine, schemas and design checks
-packages/roles           the instructions each role follows
-packages/adapters        Claude Code integration (commands, subagents)
-packages/verify          the checks the CLI runs and measures
-packages/templates       the app template and run guides
-packages/providers       GitHub (Azure DevOps is planned)
-```
-
-```bash
-pnpm install
-pnpm build
-pnpm test
-pnpm lint
-node scripts/verify-templates.mjs all    # renders the template and runs its own tests (needs Docker)
-```
-
-Please read the [decision log](https://github.com/vedhaai/MVP-Builder/blob/master/docs/DECISIONS.md) before changing behavior, and add a line when you decide something.
+Contributions are welcome. [CONTRIBUTING.md](https://github.com/vedhaai/MVP-Builder/blob/master/CONTRIBUTING.md) covers the repository layout, how to build and test, and what a good pull request looks like. [docs/ARCHITECTURE.md](https://github.com/vedhaai/MVP-Builder/blob/master/docs/ARCHITECTURE.md) shows how the packages fit together.
 
 ## License
 

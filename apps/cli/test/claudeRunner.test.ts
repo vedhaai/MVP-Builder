@@ -67,6 +67,26 @@ describe("claude headless runner", () => {
     expect(env).toEqual({ OPENAI_API_KEY: "k", HOME: "/h" });
   });
 
+  test("only the API key and what a shell needs reach the agent; unknown secrets stay behind", () => {
+    const env = agentEnv({
+      ANTHROPIC_API_KEY: "k", PATH: "/bin", HOME: "/h", LC_ALL: "C", "ProgramFiles(x86)": "C:p",
+      STRIPE_SECRET_KEY: "s", DATABASE_URL: "postgres://u:p@h/db", SSH_AUTH_SOCK: "/s", HF_TOKEN: "t", PGPASSWORD: "p", DOCKER_CONFIG: "/d", NODE_OPTIONS: "--require x",
+    });
+    expect(env).toEqual({ ANTHROPIC_API_KEY: "k", PATH: "/bin", HOME: "/h", LC_ALL: "C", "ProgramFiles(x86)": "C:p" });
+  });
+
+  test("MVPB_AGENT_ENV_PASS passes a named variable on purpose, but never a login or token", () => {
+    const env = agentEnv({ MVPB_AGENT_ENV_PASS: "DATABASE_URL, github_token, SSH_AUTH_SOCK", DATABASE_URL: "d", GITHUB_TOKEN: "g", SSH_AUTH_SOCK: "/s", OTHER: "o" });
+    expect(env).toEqual({ DATABASE_URL: "d" });
+  });
+
+  test("publishing, git remotes and config, and teardown are denied to the agent whatever is allowed", () => {
+    const args = claudeArgs("do it", 20);
+    const denied = args.slice(args.indexOf("--disallowedTools") + 1);
+    expect(denied).toEqual(expect.arrayContaining(["Bash(git push *)", "Bash(git config *)", "Bash(git remote *)", "Bash(npm publish *)", "Bash(pnpm publish *)", "Bash(mvpb destroy *)", "Bash(rm -rf *)"]));
+    expect(args.indexOf("--disallowedTools")).toBeGreaterThan(args.indexOf("--allowedTools"));
+  });
+
   test("it refuses to start without an API key", async () => {
     expect(() => ClaudeHeadless.requireApiKey({})).toThrow(/ANTHROPIC_API_KEY/);
     expect(() => new ClaudeHeadless({}).run("x", { cwd: ".", maxTurns: 1 })).toThrow(/subscription/);

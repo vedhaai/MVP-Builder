@@ -141,4 +141,26 @@ describe("redaction", () => {
     expect(out).not.toContain("custom-secret-value");
     expect(out).toContain("[redacted]");
   });
+
+  test("removes other providers' key shapes, JWTs, private keys, connection strings and URL passwords", () => {
+    const samples = [
+      "sk-ant-api03-" + "a".repeat(40),
+      "sk-proj-" + "b".repeat(40),
+      "AIza" + "c".repeat(35),
+      "AKIA" + "D".repeat(16),
+      "npm_" + "e".repeat(36),
+      "glpat-" + "f".repeat(20),
+      "sk_live_" + "g".repeat(24),
+      "xoxb-" + "1234567890-abcdef",
+      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.abcdefghijk123",
+      "-----BEGIN RSA PRIVATE KEY-----" + String.fromCharCode(10) + "MIIBOgIBAAJBAK" + String.fromCharCode(10) + "-----END RSA PRIVATE KEY-----",
+      "AccountKey=Zm9vYmFyYmF6cXV4Zm9vYmFy==",
+      "client_secret=hunter2hunter2",
+    ];
+    for (const s of samples) expect(redact(`failed: ${s} end`), s).not.toMatch(/hunter2|AKIADDD|MIIBOg|Zm9vYmFy|sk-ant-api03-a|sk-proj-b|eyJzdWIi/);
+    const url = redact("clone https://ada:s3cretpass@example.com/r.git failed");
+    expect(url).not.toContain("s3cretpass");
+    expect(url).toContain("https://ada:[redacted]@example.com/r.git");
+    expect(redact("a normal line, user@example.com and https://example.com/path")).toBe("a normal line, user@example.com and https://example.com/path");
+  });
 });

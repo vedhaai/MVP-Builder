@@ -19,6 +19,20 @@ export function ollamaHost(env: NodeJS.ProcessEnv = process.env, flag?: string):
   return withScheme.replace(/\/+$/, "");
 }
 
+/** A warning when prompts, code (and a key, if any) would cross a network in clear text: plain http to anything but this computer. */
+export function insecureHostWarning(host: string, hasKey = false): string | undefined {
+  let url: URL;
+  try {
+    url = new URL(host);
+  } catch {
+    return undefined;
+  }
+  const name = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  const local = name === "localhost" || name.endsWith(".localhost") || name === "::1" || /^127\.\d+\.\d+\.\d+$/.test(name);
+  if (url.protocol !== "http:" || local) return undefined;
+  return `Warning: ${host} is not this computer and does not use https, so your prompts and code${hasKey ? " and the API key" : ""} travel unencrypted. Use an https address, a VPN or an SSH tunnel.`;
+}
+
 export function parseTags(body: unknown): OllamaModel[] {
   const models = (body as { models?: unknown })?.models;
   if (!Array.isArray(models)) return [];
@@ -131,6 +145,8 @@ export async function connectOllama(opts: {
     apiKey = (await ask(`${host} needs an API key. Paste it (it is saved only in this workspace's Continue model file): `)).trim();
     models = await listOllamaModels(host, opts.fetchImpl, apiKey || undefined);
   }
+  const warning = insecureHostWarning(host, Boolean(apiKey));
+  if (warning) out(warning);
   const model = await chooseOllamaModel(models, opts.wantedModel, ask, interactive, out);
   return { host, model, ...(apiKey ? { apiKey } : {}) };
 }

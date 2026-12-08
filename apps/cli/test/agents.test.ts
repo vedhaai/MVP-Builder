@@ -75,6 +75,8 @@ test("the autopilot prompt points at the agent's own role files and skips the su
 
 test("headless runners: args, env scrubbing, API key required, error classification", () => {
   expect(codexArgs("do it")).toContain("workspace-write");
+  expect(codexArgs("do it", undefined, false, {})).toContain("sandbox_workspace_write.network_access=true");
+  expect(codexArgs("do it", undefined, false, { MVPB_CODEX_NETWORK: "0" })).toContain("sandbox_workspace_write.network_access=false");
   expect(geminiArgs("do it").slice(0, 2)).toEqual(["-p", "do it"]);
   expect(scrubEnv({ GITHUB_TOKEN: "x", OPENAI_API_KEY: "k" })).toEqual({ OPENAI_API_KEY: "k" });
   expect(() => PlainHeadless.requireApiKey("codex", {})).toThrow(/OPENAI_API_KEY/);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chooseOllamaModel, claudeOllamaEnv, connectOllama, continueOllamaModel, listOllamaModels, ollamaHost, parseTags } from "../src/ollama.js";
+import { chooseOllamaModel, claudeOllamaEnv, connectOllama, continueOllamaModel, insecureHostWarning, listOllamaModels, ollamaHost, parseTags } from "../src/ollama.js";
 import { claudeArgs } from "../src/claudeRunner.js";
 import { codexArgs } from "../src/headless.js";
 
@@ -42,6 +42,14 @@ describe("ollama", () => {
     expect(claudeArgs("p", 3)).not.toContain("--model");
     expect(codexArgs("p", "m")).toEqual(expect.arrayContaining(["--oss", "--local-provider", "ollama", "-m", "m"]));
     expect(codexArgs("p")).not.toContain("--oss");
+  });
+});
+
+describe("insecure host warning", () => {
+  it("warns for plain http to another machine, not for this computer or https", () => {
+    for (const ok of ["http://localhost:11434", "http://127.0.0.1:11434", "http://[::1]:11434", "https://ollama.example.com", "not a url"]) expect(insecureHostWarning(ok)).toBeUndefined();
+    expect(insecureHostWarning("http://box:11434")).toMatch(/unencrypted/);
+    expect(insecureHostWarning("http://10.0.0.5:11434", true)).toMatch(/API key/);
   });
 });
 

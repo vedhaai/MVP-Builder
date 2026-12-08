@@ -19,24 +19,60 @@ export const ALLOWED_TOOLS = [
 ];
 
 /**
- * Names the agent must never inherit: other logins, git and package-registry tokens, cloud credentials
- * and git auth configuration. The agent's own API key (ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY)
- * is deliberately not listed.
+ * Commands the agent may never run, whatever the allow-list says (deny wins). Pushing is `mvpb push`;
+ * changing git remotes, config or hooks, publishing packages, logging in to a registry and tearing
+ * things down are the user's decisions, not the agent's.
+ */
+const DENIED = [
+  "mvpb destroy", "git push", "git remote", "git config", "git clone", "git reset --hard", "git clean", "git credential",
+  "npm publish", "pnpm publish", "yarn publish", "npm login", "npm adduser", "npm token", "npm config", "pnpm config",
+  "rm -rf", "docker login", "docker push", "docker run --privileged", "docker run --pid=host", "docker run -v /*",
+];
+export const DENIED_TOOLS = DENIED.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]);
+
+/**
+ * What the agent gets from our environment: an allow-list, so a secret we did not think of (a Stripe
+ * key, DATABASE_URL, SSH_AUTH_SOCK, a registry token) never reaches it by accident. The agent's own API
+ * key and the variables a shell, a compiler and a package manager need to run are passed. To pass one
+ * more variable on purpose, name it in MVPB_AGENT_ENV_PASS (comma separated).
+ */
+const AGENT_ENV_ALLOWED = new RegExp(
+  "^(" +
+    [
+      // the agent's own key and endpoint (the user chose these for this run)
+      "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL", "ANTHROPIC_MODEL", "OPENAI_API_KEY", "CODEX_API_KEY", "GEMINI_API_KEY", "GROQ_API_KEY", "MISTRAL_API_KEY",
+      "OLLAMA_HOST", "OLLAMA_API_KEY", "MVPB_CREW_.*",
+      // a working shell and toolchain
+      "PATH", "PATHEXT", "HOME", "USER", "USERNAME", "LOGNAME", "SHELL", "TERM", "TZ", "LANG", "LANGUAGE", "LC_.*", "TMPDIR", "TEMP", "TMP", "CI", "NO_COLOR", "FORCE_COLOR",
+      "XDG_.*", "PNPM_HOME", "VOLTA_HOME", "NVM_.*", "FNM_.*", "JAVA_HOME", "GOPATH", "GOROOT", "CARGO_HOME", "RUSTUP_HOME", "DOTNET_ROOT", "VIRTUAL_ENV", "PYENV_ROOT",
+      // network settings behind a corporate proxy
+      "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS", "REQUESTS_CA_BUNDLE",
+      // Windows
+      "SystemRoot", "SystemDrive", "windir", "ComSpec", "OS", "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "ProgramData", "ProgramFiles", "ProgramFiles[(]x86[)]", "ProgramW6432",
+      "CommonProgramFiles", "ALLUSERSPROFILE", "PUBLIC", "USERDOMAIN", "COMPUTERNAME", "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE",
+    ].join("|") +
+    ")$",
+  "i",
+);
+
+/**
+ * Still never passed even when MVPB_AGENT_ENV_PASS names them: other logins, git and package-registry
+ * tokens, cloud credentials and git auth configuration.
  */
 const AGENT_BLOCKED_ENV =
-  /^(ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN|GITLAB_.*TOKEN.*|BITBUCKET_.*|NPM_TOKEN|NODE_AUTH_TOKEN|AZURE_.*|ARM_.*|AWS_.*|GOOGLE_APPLICATION_CREDENTIALS|GIT_ASKPASS|GIT_CONFIG_.*|MVPB_.*TOKEN.*)$/i;
+  /^(ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN|GITLAB_.*TOKEN.*|BITBUCKET_.*|NPM_TOKEN|NODE_AUTH_TOKEN|AZURE_.*|ARM_.*|AWS_.*|GOOGLE_APPLICATION_CREDENTIALS|GIT_ASKPASS|GIT_CONFIG_.*|SSH_AUTH_SOCK|MVPB_.*TOKEN.*)$/i;
 
-/** The environment the agent gets: its API key and nothing that logs in some other way or holds a token. */
+/** The environment the agent gets: its API key, what it needs to run, and nothing that holds another login. */
 export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const extra = new Set((env["MVPB_AGENT_ENV_PASS"] ?? "").split(",").map((n) => n.trim().toUpperCase()).filter(Boolean));
   const out: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(env)) {
     if (AGENT_BLOCKED_ENV.test(k)) continue;
-    out[k] = v;
+    if (AGENT_ENV_ALLOWED.test(k) || extra.has(k.toUpperCase())) out[k] = v;
   }
   return out;
 }
 
-/** `viaStdin`: leave the prompt out of the arguments (a .cmd shim on Windows gets it on stdin, never through cmd.exe). */
 export function claudeArgs(prompt: string, maxTurns: number, model?: string, viaStdin = false): string[] {
   return [
     ...(model ? ["--model", model] : []),
@@ -46,6 +82,7 @@ export function claudeArgs(prompt: string, maxTurns: number, model?: string, via
     "--permission-mode", "dontAsk",
     "--permission-prompts", "none",
     "--allowedTools", ...ALLOWED_TOOLS,
+    "--disallowedTools", ...DENIED_TOOLS,
   ];
 }
 

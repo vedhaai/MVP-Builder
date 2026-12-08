@@ -5,6 +5,8 @@ User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are 
 ## Unreleased
 - Security: on Windows the agent CLIs (`claude`, `codex`, `gemini`) are no longer started through a shell with the prompt on the command line, which let shell characters in a prompt run commands. Real programs are started directly; `.cmd` shims get the prompt on stdin and only safe, quoted arguments.
 - Dependencies: dev-only `cross-spawn` and `minimatch` pinned to patched versions (no known advisories in `pnpm audit`).
+- Security: the agent now gets an allow-list environment (its API key plus what a shell needs) instead of everything except known tokens. Pass more on purpose with `MVPB_AGENT_ENV_PASS=NAME,NAME`. Claude Code also gets an explicit deny list (`git push/remote/config/clone`, publishing, registry logins, `mvpb destroy`, `rm -rf`). `MVPB_CODEX_NETWORK=0` turns off Codex's sandbox network access.
+- Security: output scrubbing now also covers Anthropic, OpenAI, Google, AWS, npm, GitLab, Stripe and Slack keys, JWTs, private keys, connection strings and passwords in URLs. `--ollama-host` warns when the server is another machine over plain http.
 
 ## 0.10.5
 - `LICENSE` now names the copyright holder (Vedha AI) instead of the Apache-2.0 template placeholder. No code changes.

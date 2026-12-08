@@ -15,9 +15,11 @@ import { launch, resolveLaunch } from "./spawnSafe.js";
 export const scrubEnv = agentEnv;
 
 /** `viaStdin` (a .cmd shim on Windows): the prompt is not an argument; `-` makes codex read it from stdin. */
-export function codexArgs(prompt: string, model?: string, viaStdin = false): string[] {
+export function codexArgs(prompt: string, model?: string, viaStdin = false, env: NodeJS.ProcessEnv = process.env): string[] {
+  // Installing packages needs the network, so it is on by default; MVPB_CODEX_NETWORK=0 turns it off.
+  const network = env["MVPB_CODEX_NETWORK"] === "0" ? "false" : "true";
   return [
-    "exec", "--sandbox", "workspace-write", "-c", "sandbox_workspace_write.network_access=true", "--skip-git-repo-check",
+    "exec", "--sandbox", "workspace-write", "-c", `sandbox_workspace_write.network_access=${network}`, "--skip-git-repo-check",
     // --oss runs Codex against a local Ollama server
     ...(model ? ["--oss", "--local-provider", "ollama", "-m", model] : []),
     viaStdin ? "-" : prompt,
@@ -89,7 +91,7 @@ export class PlainHeadless implements AgentRunner {
     return new Promise((resolve) => {
       const l = resolveLaunch(this.p.command, this.env);
       const viaStdin = l.batch && !!this.p.stdinOk;
-      const args = this.id === "codex" ? codexArgs(prompt, this.local?.model, viaStdin) : this.p.args(prompt, viaStdin);
+      const args = this.id === "codex" ? codexArgs(prompt, this.local?.model, viaStdin, this.env) : this.p.args(prompt, viaStdin);
       let child;
       try {
         child = launch(l, args, {

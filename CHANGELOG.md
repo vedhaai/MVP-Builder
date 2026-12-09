@@ -2,7 +2,8 @@
 
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
-## Unreleased
+## 1.0.0
+- First stable release. From here the commands, options, the `mvpb.json` and workspace file shapes and the slash command names change in a breaking way only in a new major version. Nothing was removed or renamed since 0.13: it is the 0.13.2 behavior plus the fixes below.
 - Autopilot: resuming at intake no longer asks for the requirement again when an earlier run saved it. When it gives up on a step it now says why (what `mvpb done` reported and the agent's last message). A failed review is no longer mistaken for a step the agent left undone. With the setup defaults accepted, intake and plan are told not to decide the stack, so a plan cannot announce a static site that setup then contradicts.
 - The autopilot chat command now says which stack setup will use by default, asks once before adding "static site" to a brochure-style requirement, and tells the chat agent not to start a new workspace, change the requirement or take over the build when a run stops.
 - Autopilot: when the agent finishes a step's files but never gets to `mvpb done` (a denied command, a spent turn limit), autopilot now runs `mvpb done` itself once instead of redoing the whole step. If it reports problems, they go into the agent's next prompt so it fixes exactly those. Stories are left to the agent, because failed checks count toward blocking a story.

@@ -176,7 +176,7 @@ describe("finding Claude Code when it is not on PATH (the editor chat)", () => {
 
 describe("what the agent may run, and saying what it was refused", () => {
   test("a PowerShell session's everyday commands are allowed, deleting is not", () => {
-    for (const c of ["PowerShell(Set-Location *)", "PowerShell(Get-ChildItem *)", "PowerShell(Start-Process *)", "PowerShell(Invoke-WebRequest http://localhost*)", "Bash(cd *)"]) {
+    for (const c of ["PowerShell(Select *)", "PowerShell(Set-Location *)", "PowerShell(Get-ChildItem *)", "PowerShell(Start-Process *)", "PowerShell(Invoke-WebRequest http://localhost*)", "Bash(cd *)"]) {
       expect(ALLOWED_TOOLS).toContain(c);
     }
     expect(ALLOWED_TOOLS.some((r) => /Remove-Item|\brm\b|Stop-Process|Invoke-WebRequest \*|curl \*/.test(r))).toBe(false);

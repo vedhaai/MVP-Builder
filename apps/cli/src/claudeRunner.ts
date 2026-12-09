@@ -31,6 +31,9 @@ const POWERSHELL_BASICS = [
   "Set-Content", "Add-Content", "Out-File", "Test-Path", "New-Item", "Copy-Item", "Move-Item", "Select-String", "Write-Output", "Write-Host", "echo",
   "Start-Sleep", "sleep", "Start-Process", "Get-Process", "Join-Path", "Resolve-Path", "Split-Path", "Measure-Object", "Sort-Object", "Where-Object",
   "ForEach-Object", "Select-Object", "Get-Date", "ConvertTo-Json", "ConvertFrom-Json",
+  // the short names people and agents type in pipelines
+  "Select", "where", "foreach", "sort", "measure", "gci", "gc", "sl", "ni", "cpi", "cp", "mv", "mi", "sls", "ft", "fl", "Format-Table", "Format-List", "Out-String", "Out-Null",
+  "Get-Command", "Get-Help", "Write-Error", "Get-Variable", "Set-Variable", "Get-Alias", "Get-FileHash", "Get-ItemProperty",
   "Invoke-WebRequest http://localhost*", "Invoke-WebRequest http://127.0.0.1*", "Invoke-RestMethod http://localhost*", "Invoke-RestMethod http://127.0.0.1*",
   "curl.exe http://localhost*", "curl.exe http://127.0.0.1*",
 ].map((c) => (c.includes("*") ? `PowerShell(${c})` : `PowerShell(${c} *)`));

@@ -11,6 +11,12 @@ User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are 
 - CI audits shipped dependencies, uses read-only permissions and pins actions to commit SHAs; Dependabot and `SECURITY.md` added.
 - Security: generated apps (Node and Django) send no-sniff, no-store and CSP headers, limit wrong-password tries to 10 per 15 minutes (429), and no longer answer faster for unknown emails. The Django template uses a random secret key outside production instead of a fixed one, and sends HSTS in production.
 
+## 0.13.0
+- Autopilot: `mvpb run --login` uses the coding agent's own sign-in (Claude Code, Codex or Gemini CLI) instead of an API key. Off by default; the agent's API key variables are withheld in that mode so they cannot win over the sign-in. `--claude-login` is kept as an alias. CrewAI and `--ollama` cannot be combined with it.
+- Autopilot: `--wait-for-approval` waits at the plan and design approval for you to run `mvpb approve` in your own terminal, then carries on by itself (`--max-approval-wait-hours`, default 24). Autopilot still never approves for you.
+- Autopilot: in sign-in mode, a usage limit that names no reset time is retried every 30 minutes (up to `--max-usage-wait-hours`) instead of stopping.
+- New autopilot chat command for every agent (`/mvpb:autopilot`, `$mvpb-autopilot`, `/mvpb-autopilot`): you only approve the plan and the design. Claude Code, Codex and Gemini start `mvpb run`; Cursor, Copilot and Continue (no headless mode) keep the same promise inside the chat. Run `mvpb init` again in an existing workspace to get it.
+
 ## 0.10.5
 - `LICENSE` now names the copyright holder (Vedha AI) instead of the Apache-2.0 template placeholder. No code changes.
 

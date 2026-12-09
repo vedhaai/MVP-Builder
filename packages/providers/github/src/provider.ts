@@ -136,6 +136,9 @@ export interface GitHubOptions {
   baseUrl?: string;
 }
 
+/** GitHub marks some endpoints "deprecated" in a response header and Octokit prints a line for every call: noise in a long run. */
+const quietLog = { debug: () => {}, info: () => {}, warn: (m: string) => { if (!/is deprecated/.test(m)) console.warn(m); }, error: (m: string) => console.error(m) };
+
 export class GitHubProvider implements Provider {
   readonly kind = "github";
   readonly octokit: Octokit;
@@ -146,12 +149,11 @@ export class GitHubProvider implements Provider {
     this.octokit = new Octokit({
       auth: o.token,
       ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}),
-      // GitHub marks some endpoints "deprecated" in a response header and Octokit prints it for every call: noise in a long run
-      log: { debug: () => {}, info: () => {}, warn: (m: string) => { if (!/is deprecated/.test(m)) console.warn(m); }, error: (m: string) => console.error(m) },
+      // (the request log below drops the repeated "deprecated" lines)
       // our own retry handles limits, so the throttle and retry plugins stay off
       throttle: { enabled: false },
       retry: { enabled: false },
-      ...(o.fetch ? { request: { fetch: o.fetch } } : {}),
+      request: { log: quietLog, ...(o.fetch ? { fetch: o.fetch } : {}) },
     });
     this.retry = o.retry ?? {};
   }

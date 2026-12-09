@@ -247,6 +247,17 @@ describe("spec section 14: failure and resume", () => {
     await expect(w.run("resolve", "include")).rejects.toThrow(/not part of a story in progress/);
   });
 
+  test("test-tool output (test-results, coverage) left uncommitted is not a manual change", async () => {
+    await w.reachBuild();
+    mkdirSync(join(repoDir(), "test-results"), { recursive: true });
+    writeFileSync(join(repoDir(), "test-results", ".last-run.json"), "{}\n");
+    mkdirSync(join(repoDir(), "web", "coverage"), { recursive: true });
+    writeFileSync(join(repoDir(), "web", "coverage", "lcov.info"), "x\n");
+    process.exitCode = undefined;
+    await w.run("verify");
+    expect(w.last()).toBe("Verified.");
+  });
+
   test("a crash mid-write: leftover temp state and a torn log line are repaired, and nothing is lost", async () => {
     await w.reachBuild();
     const before = loadState(w.root);

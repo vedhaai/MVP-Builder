@@ -44,7 +44,38 @@ Never push code yourself (use \`mvpb push\`), never edit .mvpb/, never ask for t
 (If you need to resume after a closed session or a limit, ${cmd("continue")} does the same loop.)`;
 }
 
-function commandSet(rolesDir: string, cmd: (n: string) => string) {
+/**
+ * The autopilot command. Agents with a headless mode (Codex, Gemini) start `mvpb run` detached and report back.
+ * The others (Cursor, Copilot, Continue) have no headless mode here, so the same promise is kept inside the
+ * chat session: no questions except the two approvals, defaults for setup, and wait for the approval by
+ * checking `mvpb next --json`.
+ */
+function autopilotBody(args: string, rolesDir: string, cmd: (n: string) => string, headless: { id: string; label: string; keys: string } | undefined): string {
+  if (headless) {
+    return `Start or resume autopilot. Autopilot is the \`mvpb run\` command: it drives the whole build by itself, every step in a fresh headless ${headless.label} session. The user is only asked for two things: the plan approval and the design approval. Setup questions use their defaults, CI is waited for, and a usage limit is waited out and resumed automatically.
+
+The user typed: ${args}
+
+1. Work out the requirement. If the text starts with @, it is a file path: pass it on as it is (\`--requirement @file\`). If there is text, it is the requirement. If there is none, this is a resume: do not pass --requirement.
+2. Build the command: \`mvpb run --agent ${headless.id} --login --accept-setup-defaults --wait-for-approval\` plus \`--requirement "<text>"\` when there is one. \`--login\` uses the user's own ${headless.label} sign-in; leave it out only if the user's text says to use their API key (then ${headless.keys} must be set; never print or ask for the key). Pass through any other option the user named. Leave out \`--accept-setup-defaults\` only if the user's text says they want to answer the setup questions themselves.
+3. Start it so that it keeps running and does not block you, with its output in a file in the workspace root (mvpb-autopilot.log), using your shell's way of starting a detached background process (for example \`nohup <command> > mvpb-autopilot.log 2>&1 &\`, or Start-Process with redirected output on Windows). It takes hours: never run it in the foreground, never wrap it in a loop of your own, and do not start a second one or do the build steps yourself while it runs.
+4. Tell the user, in a few lines: it is running; it will ask for exactly two approvals, the plan and then the design; when mvpb-autopilot.log shows "APPROVAL NEEDED" (or \`mvpb status\` shows an approval waiting) they run \`mvpb approve\` in their own terminal (it needs an interactive terminal; you cannot do it for them); the run waits and carries on by itself once they have; every step is a fresh session, and a usage limit is waited out and resumed without them. If your tools cannot keep a background process alive after this turn, say so and give them the exact command to run in their own terminal instead.
+5. Do not poll. Read mvpb-autopilot.log only when the user asks. If it shows an approval is waiting, summarize the plan or the design in a few lines. If the run ended, tell the user what happened and the command that fixes it; when it completed, show the closing message exactly as printed.
+
+Never push code yourself (use \`mvpb push\`), never edit .mvpb/, never ask for tokens.`;
+  }
+  return `Run the whole build now, with as little interruption as possible. The user is only asked for two things: the plan approval and the design approval. Do not ask anything else.
+
+The user's requirement: ${args}
+
+If the requirement starts with @, it is a file path: read that file as the requirement. If there is none, this is a resume: \`mvpb next\` verifies the workspace first.
+Setup questions: accept the defaults. When the step is setup, run \`mvpb setup defaults\` and then \`mvpb setup apply\` (unless the user's text says they want to answer the questions themselves).
+Approvals: when the step is \`approve\` or \`design-approve\`, summarize what is about to be approved in a few lines, then tell the user to run \`mvpb approve\` in their own terminal (it needs an interactive terminal, and you cannot run it for them). Then keep checking \`mvpb next --json\` with a short shell sleep (about 30 seconds) until the step has changed, and carry on by yourself without being asked again. If a usage limit stops this session, the user runs ${cmd("autopilot")} again after the reset: nothing is lost.
+
+${loop(rolesDir, cmd)}`;
+}
+
+function commandSet(rolesDir: string, cmd: (n: string) => string, headless?: { id: string; label: string; keys: string }) {
   return [
     {
       name: "start",
@@ -70,6 +101,12 @@ ${loop(rolesDir, cmd)}`,
       body: () => `Resume after a closed session or a limit. \`mvpb next\` verifies the workspace first (branches, board items, PRs, tokens, checks).
 
 ${loop(rolesDir, cmd)}`,
+    },
+    {
+      name: "autopilot",
+      description: "Run the whole build unattended: you only approve the plan and the design",
+      hint: "<prompt or @file>",
+      body: (args: string) => autopilotBody(args, rolesDir, cmd, headless),
     },
     {
       name: "status",
@@ -111,7 +148,7 @@ const CODEX: AgentSpec = {
   openHint: "Open this folder in Codex (CLI or IDE), then run $mvpb-start <prompt or @file>.",
   render() {
     const cmd = this.command;
-    const skills = commandSet(SHARED_DIR, cmd).map((c) => ({
+    const skills = commandSet(SHARED_DIR, cmd, { id: "codex", label: "Codex", keys: "OPENAI_API_KEY" }).map((c) => ({
       // Codex skills: .agents/skills/<name>/SKILL.md, invoked as $name. The user's request follows the name.
       path: `.agents/skills/mvpb-${c.name}/SKILL.md`,
       content: `---\nname: mvpb-${c.name}\ndescription: ${c.description}. Use only when the user types $mvpb-${c.name}.\n---\n\n${c.body("the text the user typed after $mvpb-start")}\n`,
@@ -130,7 +167,7 @@ const GEMINI: AgentSpec = {
   render() {
     const cmd = this.command;
     // .gemini/commands/mvpb/<name>.toml is namespaced as /mvpb:<name>; {{args}} is what the user typed.
-    const toml = commandSet(SHARED_DIR, cmd).map((c) => ({
+    const toml = commandSet(SHARED_DIR, cmd, { id: "gemini", label: "Gemini CLI", keys: "GEMINI_API_KEY" }).map((c) => ({
       path: `.gemini/commands/mvpb/${c.name}.toml`,
       content: `description = ${JSON.stringify(c.description)}\nprompt = '''\n${c.body("{{args}}")}\n'''\n`,
     }));
@@ -249,7 +286,7 @@ const CREWAI: AgentSpec = {
   // CrewAI has no chat commands: it is driven by the autopilot, one fresh crew per step.
   command: () => "mvpb run --agent crewai",
   openHint:
-    "Install CrewAI (pip install -r .crewai/requirements.txt), set MVPB_CREW_MODEL and that provider's API key, then run: mvpb run --agent crewai --requirement \"<prompt or @file>\".",
+    "Install CrewAI (pip install -r .crewai/requirements.txt), set MVPB_CREW_MODEL and that provider's API key, then run: mvpb run --agent crewai --accept-setup-defaults --wait-for-approval --requirement \"<prompt or @file>\" (you only approve the plan and the design).",
   render() {
     return [
       ...sharedFiles(SHARED_DIR, this.command),

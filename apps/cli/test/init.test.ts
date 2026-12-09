@@ -21,7 +21,7 @@ const run = (...args: string[]) =>
 test("init writes the /mvpb:* commands, roles, reviewer subagent and workspace instructions", async () => {
   await run("init");
   const has = (p: string) => existsSync(join(root, p));
-  for (const c of ["start", "approve", "continue", "status", "review"]) {
+  for (const c of ["start", "approve", "continue", "autopilot", "status", "review"]) {
     expect(has(`.claude/commands/mvpb/${c}.md`)).toBe(true);
   }
   expect(has(".claude/skills/mvpb/roles/coder.md")).toBe(true);
@@ -36,13 +36,24 @@ test("init writes the /mvpb:* commands, roles, reviewer subagent and workspace i
 
 test("commands are user-only and the reviewer is read-only", async () => {
   await run("init");
-  for (const c of ["start", "approve", "continue", "status", "review"]) {
+  for (const c of ["start", "approve", "continue", "autopilot", "status", "review"]) {
     const t = readFileSync(join(root, `.claude/commands/mvpb/${c}.md`), "utf8");
     expect(t).toContain("disable-model-invocation: true");
   }
   const reviewer = readFileSync(join(root, ".claude/agents/mvpb-reviewer.md"), "utf8");
   const toolsLine = reviewer.split("\n").find((l) => l.startsWith("tools:"));
   expect(toolsLine).toBe("tools: Read, Glob, Grep");
+});
+
+test("/mvpb:autopilot runs mvpb run in the background with the login flag and never approves for the user", async () => {
+  await run("init");
+  const t = readFileSync(join(root, ".claude/commands/mvpb/autopilot.md"), "utf8");
+  expect(t).toContain("mvpb run --claude-login --accept-setup-defaults --wait-for-approval");
+  expect(t).toContain("APPROVAL NEEDED");
+  expect(t).toContain("run_in_background: true");
+  expect(t).toContain("$ARGUMENTS");
+  expect(t).toContain("in their own terminal");
+  expect(t).toContain("never ask for tokens");
 });
 
 test("heavy roles run in fresh subagents and the loop carries on by itself, with no /clear step", async () => {

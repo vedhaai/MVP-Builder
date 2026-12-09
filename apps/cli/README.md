@@ -160,6 +160,7 @@ Only Claude Code runs the heavy roles in fresh subagents; the others work throug
 
 - `/mvpb:start "describe the product you want"` (or `/mvpb:start @requirements.md` to point at a document)
 - `/mvpb:continue` to resume after a break
+- `/mvpb:autopilot "describe the product"` to run the whole build from the chat: you only approve the plan and the design, the rest runs by itself. In Claude Code, Codex and Gemini it starts `mvpb run` with your own sign-in and waits out usage limits; in Cursor, Copilot and Continue (no headless mode) the same promise runs inside the chat session. Typed as `$mvpb-autopilot` in Codex and `/mvpb-autopilot` in Cursor, Copilot and Continue. See [Autopilot](#autopilot).
 - `/mvpb:status` to see progress
 
 When the plan and the design are ready, the agent will tell you to run `mvpb approve` in your own terminal. Between the two approvals you answer a few setup questions once (where the repos live, one repo or three, the technology, the production profile), each with a suggested default. After the design approval, the rest runs on its own.
@@ -252,8 +253,11 @@ It stops for the plan approval, then for the design approval; run `mvpb run` aga
 |--------|--------------|
 | `--requirement <text\|@file>` | The product requirement, for the first step. |
 | `--accept-setup-defaults` | Accept every default in the setup questions. |
+| `--login` | Use the agent's own sign-in (your subscription or account login) instead of an API key. Claude, Codex and Gemini; off by default. See below. (`--claude-login` still works.) |
 | `--ollama [model]` | Use a local Ollama model instead of an API key (`--agent claude` or `codex` only; not Gemini). Omit the name to pick from the installed models. |
 | `--ollama-host <url>` | Ollama server (default `$OLLAMA_HOST` or `http://localhost:11434`). |
+| `--wait-for-approval` | At the plan and design approval, wait for you to run `mvpb approve` in your own terminal and carry on by itself instead of stopping. |
+| `--max-approval-wait-hours <n>` | With `--wait-for-approval`, how long to wait for each approval (default 24). |
 | `--max-budget-usd <n>` | Stop when the agent has spent this much. |
 | `--max-usage-wait-hours <n>` | If a usage or token limit says when it resets, wait up to this long and resume by itself (default 12). |
 | `--max-turns <n>` | Turns the agent may use for one step (default 60). |
@@ -261,7 +265,7 @@ It stops for the plan approval, then for the design approval; run `mvpb run` aga
 
 **CrewAI:** install it first (`pip install -r .crewai/requirements.txt`), set `MVPB_CREW_MODEL` (default `gpt-4o`) and that provider's API key, then run `mvpb run --agent crewai --requirement "..."`.
 
-It rides out API outages and rate limits, waits for CI, and waits out a usage limit that names its reset time. Autopilot authenticates with your API key only; it does not use a subscription login. Codex and Gemini report no cost, so `--max-budget-usd` and `--max-turns` do not apply to them.
+It rides out API outages and rate limits, waits for CI, and waits out a usage limit that names its reset time. By default autopilot authenticates with your API key only. **Opt in to the agent's own sign-in with `--login`** (`--agent claude`, `codex` or `gemini`; CrewAI calls a model API and needs a key): sign in once in that agent (for Claude you can also run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN`), then `mvpb run --login --requirement "..."`. The agent's API key variables are withheld from it in that mode, the build counts against your plan's usage limits (a limit that names its reset time is still waited out), and `--max-budget-usd` is only an estimate. Check Anthropic's current terms for unattended use of a subscription before you rely on it. Codex and Gemini report no cost, so `--max-budget-usd` and `--max-turns` do not apply to them.
 
 ## What is and is not verified
 

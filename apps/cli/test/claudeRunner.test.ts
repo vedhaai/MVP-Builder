@@ -87,8 +87,25 @@ describe("claude headless runner", () => {
     expect(args.indexOf("--disallowedTools")).toBeGreaterThan(args.indexOf("--allowedTools"));
   });
 
+  test("login mode withholds the API key, keeps the setup-token, and still blocks other logins", () => {
+    const env = agentEnv(
+      { ANTHROPIC_API_KEY: "k", ANTHROPIC_AUTH_TOKEN: "a", ANTHROPIC_BASE_URL: "http://x", CLAUDE_CODE_OAUTH_TOKEN: "o", GITHUB_TOKEN: "g", AWS_SECRET_ACCESS_KEY: "s", HOME: "/h", PATH: "/bin" },
+      { claudeLogin: true },
+    );
+    expect(env).toEqual({ CLAUDE_CODE_OAUTH_TOKEN: "o", HOME: "/h", PATH: "/bin" });
+  });
+
+  test("login mode is opt-in: without it the setup-token stays blocked and the key is passed", () => {
+    expect(agentEnv({ ANTHROPIC_API_KEY: "k", CLAUDE_CODE_OAUTH_TOKEN: "o" })).toEqual({ ANTHROPIC_API_KEY: "k" });
+  });
+
+  test("login mode does not need an API key", () => {
+    const p = new ClaudeHeadless({}, "definitely-not-a-real-command-mvpb", undefined, true).run("x", { cwd: ".", maxTurns: 1 });
+    expect(p).toBeInstanceOf(Promise);
+  });
+
   test("it refuses to start without an API key", async () => {
     expect(() => ClaudeHeadless.requireApiKey({})).toThrow(/ANTHROPIC_API_KEY/);
-    expect(() => new ClaudeHeadless({}).run("x", { cwd: ".", maxTurns: 1 })).toThrow(/subscription/);
+    expect(() => new ClaudeHeadless({}).run("x", { cwd: ".", maxTurns: 1 })).toThrow(/--claude-login/);
   });
 });

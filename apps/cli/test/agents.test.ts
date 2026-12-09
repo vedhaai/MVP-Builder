@@ -111,3 +111,41 @@ test("init with no agent works in every agent at once", () => {
   expect(read("CLAUDE.md")).toContain("@AGENTS.md");
   expect(existsSync(join(root, ".claude/skills/mvpb/roles/coder.md"))).toBe(true);
 });
+
+test("every agent with chat commands gets an autopilot command that only asks for the two approvals", () => {
+  const files: Record<string, string> = {
+    codex: ".agents/skills/mvpb-autopilot/SKILL.md",
+    gemini: ".gemini/commands/mvpb/autopilot.toml",
+    cursor: ".cursor/commands/mvpb-autopilot.md",
+    copilot: ".github/prompts/mvpb-autopilot.prompt.md",
+    continue: ".continue/prompts/mvpb-autopilot.md",
+  };
+  for (const [agent, file] of Object.entries(files)) {
+    const dir = join(root, agent);
+    initWorkspace(dir, agent);
+    const t = readFileSync(join(dir, file), "utf8");
+    expect(t, agent).toContain("the plan approval and the design approval");
+    expect(t, agent).toContain("in their own terminal");
+    expect(t, agent).toContain("never ask for tokens");
+    if (agent === "codex" || agent === "gemini") {
+      // headless agents: the command starts `mvpb run` detached with their own sign-in and waits for the approvals
+      expect(t, agent).toContain(`mvpb run --agent ${agent} --login --accept-setup-defaults --wait-for-approval`);
+      expect(t, agent).toContain("mvpb-autopilot.log");
+    } else {
+      // no headless mode: the same promise inside the chat session
+      expect(t, agent).toContain("mvpb setup defaults");
+      expect(t, agent).toContain("mvpb next --json");
+      expect(t, agent).not.toContain("mvpb run");
+    }
+    if (agent !== "gemini") expect(readFileSync(join(dir, "AGENTS.md"), "utf8"), agent).not.toContain("/mvpb:autopilot");
+  }
+  expect(readFileSync(join(root, "gemini", files["gemini"]!), "utf8")).toContain("{{args}}");
+});
+
+test("login mode withholds the agent's API key so it cannot win over the sign-in", () => {
+  const env = { OPENAI_API_KEY: "k", CODEX_API_KEY: "c", GEMINI_API_KEY: "g", HOME: "/h", PATH: "/bin" };
+  expect(scrubEnv(env, { withhold: ["OPENAI_API_KEY", "CODEX_API_KEY"] })).toEqual({ GEMINI_API_KEY: "g", HOME: "/h", PATH: "/bin" });
+  expect(scrubEnv(env)).toEqual(env);
+  // CrewAI has no sign-in: --login is refused at the command, and the plain runner still needs its key
+  expect(() => PlainHeadless.requireApiKey("codex", {})).toThrow(/--login/);
+});

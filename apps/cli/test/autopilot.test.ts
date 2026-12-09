@@ -238,6 +238,73 @@ describe("autopilot: a whole build across API failures", () => {
   });
 });
 
+describe("autopilot: waiting by itself", () => {
+  beforeEach(async () => {
+    await mvpb(["init"]);
+  });
+
+  test("with waitForApproval it waits at the plan approval and carries on once the user has approved", async () => {
+    const agent = new ScriptedAgent();
+    const log: string[] = [];
+    const sleeps: number[] = [];
+    let approved = false;
+    let clock = 0;
+    const r = await runAutopilot(
+      options(agent, {
+        waitForApproval: true, acceptSetupDefaults: true, approvalPollMs: 5_000, maxApprovalWaitMs: 60_000, now: () => clock,
+        sleep: async (ms) => {
+          sleeps.push(ms);
+          clock += ms;
+          if (!approved && state(w).step === "approve") {
+            approved = true;
+            w.answer.value = "approve";
+            await w.run("approve"); // the user, in their own terminal
+          }
+        },
+      }, sleeps, log),
+    );
+    expect(approved).toBe(true);
+    expect(log.join("\n")).toContain("APPROVAL NEEDED: the plan is ready");
+    expect(log.join("\n")).toContain("Approved. Carrying on.");
+    expect(sleeps).toContain(5_000);
+    // it went past the plan approval by itself, did setup and the design, and is now waiting at the design approval
+    expect(log.join(" | ")).toContain("APPROVAL NEEDED: the design is ready");
+    expect(state(w).step).toBe("design-approve");
+    expect(r.status === "needs-user" && r.reason).toContain("(design-approve)");
+  });
+
+  test("without waitForApproval it still stops at the approval, and gives up waiting after the limit", async () => {
+    const agent = new ScriptedAgent();
+    let r = await runAutopilot(options(agent));
+    expect(r.status === "needs-user" && r.reason).toContain("mvpb approve");
+    let clock = 0;
+    r = await runAutopilot(options(agent, { waitForApproval: true, now: () => clock, maxApprovalWaitMs: 60_000, approvalPollMs: 30_000, sleep: async (ms) => { clock += ms; } }));
+    expect(r.status).toBe("needs-user");
+    expect(r.status === "needs-user" && r.reason).toContain("Still waiting for your approval");
+  });
+
+  test("with retryUnknownLimits a limit with no reset time is waited out and the step is retried", async () => {
+    const agent = new ScriptedAgent();
+    agent.scripted.push({ kind: "spend_cap", message: "Claude usage limit reached" });
+    let clock = 0;
+    const sleeps: number[] = [];
+    const log: string[] = [];
+    const r = await runAutopilot(options(agent, { retryUnknownLimits: true, now: () => clock, sleep: async (ms) => { sleeps.push(ms); clock += ms; } }, sleeps, log));
+    expect(r.status).toBe("needs-user"); // it got past the limit and reached the plan approval
+    expect(log.join("\n")).toContain("Trying again in 30 minutes");
+    expect(sleeps.reduce((a, b) => a + b, 0)).toBeGreaterThanOrEqual(30 * 60_000);
+  });
+
+  test("retryUnknownLimits gives up after the usage-limit wait", async () => {
+    const agent = new ScriptedAgent();
+    for (let i = 0; i < 40; i++) agent.scripted.push({ kind: "spend_cap", message: "usage limit" });
+    let clock = 0;
+    const r = await runAutopilot(options(agent, { retryUnknownLimits: true, maxUsageLimitWaitMs: 2 * 60 * 60_000, now: () => clock, sleep: async (ms) => { clock += ms; } }));
+    expect(r.status).toBe("stopped");
+    expect(r.status === "stopped" && r.reason).toContain("did not reset within 2 hours");
+  });
+});
+
 describe("autopilot: how it handles API errors", () => {
   beforeEach(async () => {
     await mvpb(["init"]);

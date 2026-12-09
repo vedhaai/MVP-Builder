@@ -4,7 +4,7 @@ import { prepareStory } from "../story.js";
 import { runAutopilot, type AgentRunner, type MvpbRunner } from "../autopilot.js";
 import { ClaudeHeadless } from "../claudeRunner.js";
 import { AGENT_IDS, agentSpec } from "../agents.js";
-import { PlainHeadless, hasHeadless, headlessIds } from "../headless.js";
+import { PlainHeadless, hasHeadless, headlessIds, headlessKeyVars } from "../headless.js";
 import { connectOllama, type LocalModel } from "../ollama.js";
 import { buildProgram } from "../program.js"; // autopilot re-enters the CLI in process, once per step
 import { print, type CommandEnv } from "./env.js";
@@ -94,24 +94,38 @@ export function registerBuildCommands({ program, ctx, svc, eng, tryBoardSync }: 
 
   program
     .command("run")
-    .description(`Autopilot: drive a coding agent (${["claude", ...headlessIds].join(", ")}) headless, API key only, through the whole build; stops at every step that is yours`)
+    .description(`Autopilot: drive a coding agent (${["claude", ...headlessIds].join(", ")}) headless, API key by default (or --login for your own sign-in), through the whole build; stops at every step that is yours`)
     .option("--agent <name>", "the coding agent to drive: claude, codex, gemini or crewai", "claude")
+    .option("--login", "use the coding agent's own sign-in (your subscription or account login) instead of an API key; claude, codex and gemini. Off by default. Usage counts against your plan's limits")
+    .option("--claude-login", "same as --login (kept for older scripts)")
     .option("--ollama [model]", "use a local Ollama model instead of a paid API (claude and codex); omit the name to pick from the installed models")
     .option("--ollama-host <url>", "Ollama server (default: $OLLAMA_HOST, else it asks, else http://localhost:11434)")
     .option("--ollama-key <key>", "API key for a hosted Ollama that needs one (or set OLLAMA_API_KEY)")
     .option("--requirement <text|@file>", "the product requirement, for the first step")
     .option("--accept-setup-defaults", "accept every default in the setup questions")
+    .option("--wait-for-approval", "at the plan and design approval, wait for you to run `mvpb approve` in your own terminal and carry on by itself, instead of stopping")
+    .option("--max-approval-wait-hours <n>", "with --wait-for-approval, wait up to this long for each approval", "24")
     .option("--max-budget-usd <n>", "stop when the agent has spent this much")
     .option("--max-usage-wait-hours <n>", "when a usage/token limit says when it resets, wait up to this long and resume by itself", "12")
     .option("--max-iterations <n>", "stop after this many steps", "500")
     .option("--max-turns <n>", "turns the agent may use for one step", "60")
-    .action(async (o: { agent: string; ollama?: string | true; ollamaHost?: string; ollamaKey?: string; requirement?: string; acceptSetupDefaults?: boolean; maxBudgetUsd?: string; maxUsageWaitHours: string; maxIterations: string; maxTurns: string }) => {
+    .action(async (o: { agent: string; login?: boolean; claudeLogin?: boolean; ollama?: string | true; ollamaHost?: string; ollamaKey?: string; requirement?: string; acceptSetupDefaults?: boolean; waitForApproval?: boolean; maxApprovalWaitHours: string; maxBudgetUsd?: string; maxUsageWaitHours: string; maxIterations: string; maxTurns: string }) => {
       if (o.agent !== "claude" && !hasHeadless(o.agent)) {
         const known = (AGENT_IDS as readonly string[]).includes(o.agent);
         throw new Error(
           `Autopilot supports --agent ${["claude", ...headlessIds].join(", ")}. ` +
             (known ? `${agentSpec(o.agent).label} has no headless mode here: use ${agentSpec(o.agent).command("start")} in the app.` : `Unknown agent "${o.agent}".`),
         );
+      }
+      const login = o.login === true || o.claudeLogin === true;
+      if (login) {
+        if (o.agent === "crewai") throw new Error("--login does not work with CrewAI: it calls a model API, so it needs that provider's API key.");
+        if (o.ollama !== undefined) throw new Error("--login and --ollama cannot be combined: pick one.");
+        const label = agentSpec(o.agent).label;
+        const keys = hasHeadless(o.agent) ? headlessKeyVars(o.agent) : ["ANTHROPIC_API_KEY"];
+        const set = keys.filter((k) => process.env[k]);
+        if (set.length) ctx.out(`--login: ${set.join(", ")} is set but will be ignored; ${label} will use your own sign-in.`);
+        ctx.out(`Using your ${label} sign-in. Make sure you are signed in (run \`${o.agent}\` once and log in). Usage counts against your plan's limits; --max-budget-usd is an estimate here, not a bill.`);
       }
       const spec = agentSpec(o.agent);
       let local: LocalModel | undefined;
@@ -123,11 +137,11 @@ export function registerBuildCommands({ program, ctx, svc, eng, tryBoardSync }: 
       }
       let runner: AgentRunner;
       if (hasHeadless(o.agent)) {
-        if (!local) PlainHeadless.requireApiKey(o.agent);
-        runner = new PlainHeadless(o.agent, process.env, undefined, local);
+        if (!local && !login) PlainHeadless.requireApiKey(o.agent);
+        runner = new PlainHeadless(o.agent, process.env, undefined, local, login);
       } else {
-        if (!local) ClaudeHeadless.requireApiKey();
-        runner = new ClaudeHeadless(process.env, "claude", local);
+        if (!local && !login) ClaudeHeadless.requireApiKey();
+        runner = new ClaudeHeadless(process.env, "claude", local, login);
       }
       const run: MvpbRunner = async (args) => {
         const lines: string[] = [];
@@ -151,6 +165,9 @@ export function registerBuildCommands({ program, ctx, svc, eng, tryBoardSync }: 
         subagents: spec.subagents,
         ...(o.requirement ? { requirement: o.requirement } : {}),
         ...(o.acceptSetupDefaults ? { acceptSetupDefaults: true } : {}),
+        ...(o.waitForApproval ? { waitForApproval: true, maxApprovalWaitMs: Number(o.maxApprovalWaitHours) * 3_600_000 } : {}),
+        // a subscription limit that names no reset time is a window to wait out; with an API key it is a spend cap
+        ...(login ? { retryUnknownLimits: true } : {}),
         ...(o.maxBudgetUsd ? { maxBudgetUsd: Number(o.maxBudgetUsd) } : {}),
         maxIterations: Number(o.maxIterations),
         maxTurns: Number(o.maxTurns),

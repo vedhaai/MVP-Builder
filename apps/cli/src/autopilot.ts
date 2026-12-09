@@ -62,6 +62,22 @@ export interface AutopilotOptions {
   maxUsageLimitWaitMs?: number;
   /** Extra time after the announced reset before resuming (default 1 minute). */
   usageLimitBufferMs?: number;
+  /**
+   * At the plan and design approval, wait for the user to run `mvpb approve` (in their own terminal)
+   * and carry on by itself, instead of stopping. The approval is still only ever given by the user.
+   */
+  waitForApproval?: boolean;
+  /** Longest wait for an approval (default 24 hours). Longer: stop; run it again after approving. */
+  maxApprovalWaitMs?: number;
+  /** How often to look for the approval (default 20 seconds). */
+  approvalPollMs?: number;
+  /**
+   * A limit that names no reset time (for example a subscription window): wait and try again instead of
+   * stopping, for up to the usage-limit wait. Off by default, because for an API key it is a spend cap.
+   */
+  retryUnknownLimits?: boolean;
+  /** Wait between those retries (default 30 minutes). */
+  unknownLimitRetryMs?: number;
   /** The clock; injectable for tests. */
   now?: () => number;
   /** How many outages in a row before giving up. */
@@ -123,6 +139,10 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
   const maxUsageWait = o.maxUsageLimitWaitMs ?? 12 * 60 * 60_000;
   const usageBuffer = o.usageLimitBufferMs ?? 60_000;
   const now = o.now ?? Date.now;
+  const maxApprovalWait = o.maxApprovalWaitMs ?? 24 * 60 * 60_000;
+  const approvalPoll = o.approvalPollMs ?? 20_000;
+  const unknownRetry = o.unknownLimitRetryMs ?? 30 * 60_000;
+  let unknownLimitSince: number | undefined;
   let spent = 0;
   let waits = 0;
   let lastKey = "";
@@ -151,7 +171,20 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
     if (n.kind !== "step") return stopped(`Unexpected answer from mvpb next: ${n.kind}`);
 
     // --- steps that belong to the user
-    if (n.role === "user") return needsUser(`This step is yours: run \`mvpb approve\` in your own terminal (${n.step}). Autopilot never approves for you.`);
+    if (n.role === "user") {
+      const isApproval = n.step === "approve" || n.step === "design-approve";
+      if (!o.waitForApproval || !isApproval) return needsUser(`This step is yours: run \`mvpb approve\` in your own terminal (${n.step}). Autopilot never approves for you.`);
+      log(`APPROVAL NEEDED: the ${n.step === "approve" ? "plan" : "design"} is ready. Run \`mvpb approve\` in your own terminal. Autopilot waits and carries on by itself once you have.`);
+      const until = now() + maxApprovalWait;
+      for (;;) {
+        await sleep(approvalPoll);
+        const c = parseNext((await o.mvpb(["next", "--json"])).text);
+        if (c && !(c.kind === "step" && c.role === "user" && c.step === n.step)) break;
+        if (now() > until) return needsUser(`Still waiting for your approval (${n.step}) after ${Math.round(maxApprovalWait / 3_600_000)} hours. Run \`mvpb approve\` in your own terminal, then run autopilot again.`);
+      }
+      log("Approved. Carrying on.");
+      continue;
+    }
     if (n.step === "setup") {
       if (!o.acceptSetupDefaults) return needsUser("The setup questions are yours to answer. Run /mvpb:continue in your coding agent, or pass --accept-setup-defaults to accept every default.");
       const d = await o.mvpb(["setup", "defaults"]);
@@ -208,7 +241,10 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
       if (o.maxBudgetUsd !== undefined && spent > o.maxBudgetUsd) {
         return stopped(`The budget of $${o.maxBudgetUsd} is used up ($${spent.toFixed(2)} spent). Raise it with --max-budget-usd and run mvpb run again.`);
       }
-      if (r.ok) break;
+      if (r.ok) {
+        unknownLimitSince = undefined;
+        break;
+      }
       const e = r.error ?? { kind: "failed" as const, message: r.text };
       if (e.kind === "rate_limit") {
         if (e.retryAfterMs > maxWait) return stopped(`The API asks to wait ${Math.round(e.retryAfterMs / 60000)} minutes (rate limit). Run mvpb run again after that.`);
@@ -226,6 +262,15 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
         // wait on the clock, not on a summed timer, so a sleeping laptop wakes up at the right time
         for (let left = wake - now(); left > 0; left = wake - now()) await sleep(Math.min(left, 15 * 60_000));
         log("The usage limit has reset. Resuming.");
+        continue;
+      }
+      if (e.kind === "spend_cap" && o.retryUnknownLimits) {
+        unknownLimitSince ??= now();
+        if (now() - unknownLimitSince + unknownRetry > maxUsageWait) {
+          return stopped(`A usage limit was reached and it did not reset within ${Math.round(maxUsageWait / 3_600_000)} hours: ${e.message} Run mvpb run again later (or raise --max-usage-wait-hours). Nothing was lost.`);
+        }
+        log(`A usage limit was reached and it names no reset time (${e.message.slice(0, 120)}). Trying again in ${Math.round(unknownRetry / 60_000)} minutes, by itself. (Keep this terminal open.)`);
+        for (let left = unknownRetry; left > 0; left -= 15 * 60_000) await sleep(Math.min(left, 15 * 60_000));
         continue;
       }
       if (e.kind === "spend_cap") return stopped(`The API spend limit was reached: ${e.message} Raise the limit in the Anthropic console, then run mvpb run again. Nothing was lost.`);

@@ -1,6 +1,6 @@
 /**
- * The real agent for autopilot: Claude Code in headless mode (`claude -p`), API-key auth ONLY
- * (decision of 2026-11-25 in docs/DECISIONS.md). Facts from the Claude Code docs; the exact JSON
+ * The real agent for autopilot: Claude Code in headless mode (`claude -p`), API-key auth by default
+ * (decision of 2026-11-25 in docs/DECISIONS.md); `--claude-login` is an explicit opt-in to the user's own login. Facts from the Claude Code docs; the exact JSON
  * keys and error wording are unverified against a live run, so parsing is defensive and the
  * classification is a pure function with tests.
  */
@@ -62,11 +62,30 @@ const AGENT_ENV_ALLOWED = new RegExp(
 const AGENT_BLOCKED_ENV =
   /^(ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|GITHUB_TOKEN|GH_TOKEN|GITLAB_.*TOKEN.*|BITBUCKET_.*|NPM_TOKEN|NODE_AUTH_TOKEN|AZURE_.*|ARM_.*|AWS_.*|GOOGLE_APPLICATION_CREDENTIALS|GIT_ASKPASS|GIT_CONFIG_.*|SSH_AUTH_SOCK|MVPB_.*TOKEN.*)$/i;
 
-/** The environment the agent gets: its API key, what it needs to run, and nothing that holds another login. */
-export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+/**
+ * Variables that would make Claude Code bill the API instead of using its own stored login. Dropped in
+ * login mode (`mvpb run --claude-login`), because Claude Code prefers an API key over a login when both exist.
+ */
+const LOGIN_MODE_DROPPED_ENV = /^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|ANTHROPIC_BASE_URL)$/i;
+
+/**
+ * The environment the agent gets: its API key, what it needs to run, and nothing that holds another login.
+ * In login mode (opt-in, Claude Code only) the API key is withheld so the agent uses the user's own Claude
+ * Code login, and the token that `claude setup-token` creates (CLAUDE_CODE_OAUTH_TOKEN) is passed through.
+ */
+export function agentEnv(env: NodeJS.ProcessEnv, opts: { claudeLogin?: boolean; withhold?: string[] } = {}): NodeJS.ProcessEnv {
   const extra = new Set((env["MVPB_AGENT_ENV_PASS"] ?? "").split(",").map((n) => n.trim().toUpperCase()).filter(Boolean));
+  const withheld = new Set((opts.withhold ?? []).map((n) => n.toUpperCase()));
   const out: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(env)) {
+    if (withheld.has(k.toUpperCase())) continue; // login mode for another agent: its API key must not win over its login
+    if (opts.claudeLogin) {
+      if (LOGIN_MODE_DROPPED_ENV.test(k)) continue;
+      if (k.toUpperCase() === "CLAUDE_CODE_OAUTH_TOKEN") {
+        out[k] = v;
+        continue;
+      }
+    }
     if (AGENT_BLOCKED_ENV.test(k)) continue;
     if (AGENT_ENV_ALLOWED.test(k) || extra.has(k.toUpperCase())) out[k] = v;
   }
@@ -158,25 +177,27 @@ export class ClaudeHeadless implements AgentRunner {
     private readonly command = "claude",
     /** A local Ollama model: no Anthropic key is needed and none is sent. */
     private readonly local?: LocalModel,
+    /** Opt-in: use the user's own Claude Code login (subscription) instead of an API key. */
+    private readonly claudeLogin = false,
   ) {}
 
   static requireApiKey(env: NodeJS.ProcessEnv = process.env): void {
     if (!env["ANTHROPIC_API_KEY"]) {
       throw new Error(
-        "mvpb run needs ANTHROPIC_API_KEY (your own key from the Anthropic Console). Autopilot does not use a Claude subscription login. Set the variable and run it again.",
+        "mvpb run needs ANTHROPIC_API_KEY (your own key from the Anthropic Console). By default autopilot does not use a Claude subscription login; to use your Claude Code login instead, run it with --claude-login. Set the variable and run it again.",
       );
     }
   }
 
   run(prompt: string, opts: { cwd: string; maxTurns: number }): Promise<AgentResult> {
-    if (!this.local) ClaudeHeadless.requireApiKey(this.env);
+    if (!this.local && !this.claudeLogin) ClaudeHeadless.requireApiKey(this.env);
     return new Promise((resolve) => {
       const l = resolveLaunch(this.command, this.env);
       let child;
       try {
         child = launch(l, claudeArgs(prompt, opts.maxTurns, this.local?.model, l.batch), {
           cwd: opts.cwd,
-          env: { ...agentEnv(this.env), ...(this.local ? claudeOllamaEnv(this.local) : {}) },
+          env: { ...agentEnv(this.env, { claudeLogin: this.claudeLogin && !this.local }), ...(this.local ? claudeOllamaEnv(this.local) : {}) },
           ...(l.batch ? { stdin: prompt } : {}),
         });
       } catch (e) {

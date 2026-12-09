@@ -72,18 +72,22 @@ const PROFILES: Record<Exclude<AgentId, "claude" | "cursor" | "copilot" | "conti
 
 export type HeadlessId = keyof typeof PROFILES;
 export const headlessIds = Object.keys(PROFILES) as HeadlessId[];
+export const headlessKeyVars = (id: HeadlessId): string[] => PROFILES[id].keyVars;
 export const hasHeadless = (id: string): id is HeadlessId => isAgentId(id) && id in PROFILES;
 
 export class PlainHeadless implements AgentRunner {
   private readonly p: Profile;
-  constructor(private readonly id: HeadlessId, private readonly env: NodeJS.ProcessEnv = process.env, command?: string, private readonly local?: LocalModel) {
+  constructor(private readonly id: HeadlessId, private readonly env: NodeJS.ProcessEnv = process.env, command?: string, private readonly local?: LocalModel,
+    /** Opt-in: use the agent's own sign-in instead of an API key; the key variables are withheld so they cannot win over it. */
+    private readonly login = false,
+  ) {
     this.p = { ...PROFILES[id], ...(command ? { command } : {}) };
   }
 
   static requireApiKey(id: HeadlessId, env: NodeJS.ProcessEnv = process.env): void {
     const p = PROFILES[id];
     if (!p.keyVars.some((k) => env[k])) {
-      throw new Error(`mvpb run with ${p.label} needs ${p.keyVars.join(" or ")} (your own API key). Autopilot does not use a ${p.label} subscription login. Set the variable and run it again.`);
+      throw new Error(`mvpb run with ${p.label} needs ${p.keyVars.join(" or ")} (your own API key). By default autopilot does not use a ${p.label} login; to use your own sign-in instead, run it with --login. Set the variable and run it again.`);
     }
   }
 
@@ -96,7 +100,7 @@ export class PlainHeadless implements AgentRunner {
       try {
         child = launch(l, args, {
           cwd: opts.cwd,
-          env: { ...scrubEnv(this.env), ...(this.p.env?.(prompt) ?? {}), ...(this.local ? { OLLAMA_HOST: this.local.host } : {}) },
+          env: { ...scrubEnv(this.env, this.login ? { withhold: this.p.keyVars } : {}), ...(this.p.env?.(prompt) ?? {}), ...(this.local ? { OLLAMA_HOST: this.local.host } : {}) },
           ...(viaStdin ? { stdin: prompt } : {}),
         });
       } catch (e) {

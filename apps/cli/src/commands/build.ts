@@ -6,6 +6,7 @@ import { AGENT_SPECS, findAgentBinary } from "../agentBinary.js";
 import { ClaudeHeadless, findClaudeBinary } from "../claudeRunner.js";
 import { AGENT_IDS, agentSpec } from "../agents.js";
 import { PlainHeadless, hasHeadless, headlessIds, headlessKeyVars } from "../headless.js";
+import { preflight } from "../preflight.js";
 import { connectOllama, type LocalModel } from "../ollama.js";
 import { buildProgram } from "../program.js"; // autopilot re-enters the CLI in process, once per step
 import { print, type CommandEnv } from "./env.js";
@@ -106,11 +107,12 @@ export function registerBuildCommands({ program, ctx, svc, eng, tryBoardSync }: 
     .option("--accept-setup-defaults", "accept every default in the setup questions")
     .option("--wait-for-approval", "at the plan and design approval, wait for you to run `mvpb approve` in your own terminal and carry on by itself, instead of stopping")
     .option("--max-approval-wait-hours <n>", "with --wait-for-approval, wait up to this long for each approval", "24")
+    .option("--skip-preflight", "do not check git and the GitHub sign-in before starting")
     .option("--max-budget-usd <n>", "stop when the agent has spent this much")
     .option("--max-usage-wait-hours <n>", "when a usage/token limit says when it resets, wait up to this long and resume by itself", "12")
     .option("--max-iterations <n>", "stop after this many steps", "500")
     .option("--max-turns <n>", "turns the agent may use for one step", "60")
-    .action(async (o: { agent: string; login?: boolean; claudeLogin?: boolean; ollama?: string | true; ollamaHost?: string; ollamaKey?: string; requirement?: string; acceptSetupDefaults?: boolean; waitForApproval?: boolean; maxApprovalWaitHours: string; maxBudgetUsd?: string; maxUsageWaitHours: string; maxIterations: string; maxTurns: string }) => {
+    .action(async (o: { agent: string; login?: boolean; claudeLogin?: boolean; ollama?: string | true; ollamaHost?: string; ollamaKey?: string; requirement?: string; acceptSetupDefaults?: boolean; waitForApproval?: boolean; skipPreflight?: boolean; maxApprovalWaitHours: string; maxBudgetUsd?: string; maxUsageWaitHours: string; maxIterations: string; maxTurns: string }) => {
       if (o.agent !== "claude" && !hasHeadless(o.agent)) {
         const known = (AGENT_IDS as readonly string[]).includes(o.agent);
         throw new Error(
@@ -163,6 +165,27 @@ export function registerBuildCommands({ program, ctx, svc, eng, tryBoardSync }: 
         process.exitCode = saved;
         return { code, text: lines.join("\n") };
       };
+      if (!o.skipPreflight) {
+        const sv = svc();
+        const problems = await preflight({
+          store: sv.store,
+          providerFor: sv.providerFor,
+          agent: o.agent,
+          login,
+          out: ctx.out,
+          // the same sign-in as `mvpb login github`, run here so it is asked once, at the start
+          signIn: async () => {
+            const r2 = await run(["login", "github"]);
+            ctx.out(r2.text);
+            return r2.code === 0;
+          },
+        });
+        if (problems.length) {
+          ctx.out(`Not started: ${problems.join(" ")}`);
+          process.exitCode = 1;
+          return;
+        }
+      }
       const r = await runAutopilot({
         root: ctx.root,
         mvpb: run,

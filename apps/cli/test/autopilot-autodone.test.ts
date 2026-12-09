@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { agentPrompt, doneArgs, runAutopilot, type AgentResult, type AgentRunner, type MvpbRunner } from "../src/autopilot.js";
 
@@ -96,4 +99,71 @@ test("doneArgs matches the step, the story and the wave review", () => {
   expect(doneArgs({ kind: "step", step: "build", storyId: "S-004" })).toEqual(["done", "S-004"]);
   expect(doneArgs({ kind: "step", step: "wave-review", wave: 2 })).toEqual(["done", "wave-review", "--wave", "2"]);
   expect(agentPrompt({ kind: "step", step: "design", role: "designer" }, undefined, ".claude/skills/mvpb", true, "boom")).toContain("boom");
+});
+
+describe("autopilot after the first failures", () => {
+  test("a failed review is not a failure to finish: the build goes back to design and the reviewer is not run again", async () => {
+    let state: "review" | "design" | "done" = "review";
+    const calls: string[] = [];
+    const mvpb: MvpbRunner = async (args) => {
+      calls.push(args.join(" "));
+      if (args[0] === "next") {
+        const n = state === "review" ? { kind: "step", step: "plan-review", role: "reviewer", outputs: [] } : state === "design" ? { kind: "step", step: "design", role: "designer", outputs: [] } : { kind: "complete" };
+        return { code: 0, text: JSON.stringify(n) };
+      }
+      if (args.join(" ") === "done plan-review") {
+        state = "design"; // the CLI sends the build back to design after a failed review
+        return { code: 1, text: "Not done: Plan review failed (round 1 of 3). Fix the design." };
+      }
+      if (args.join(" ") === "done design") {
+        state = "done";
+        return { code: 0, text: "OK" };
+      }
+      return { code: 0, text: "" };
+    };
+    const agent = new Agent();
+    const log: string[] = [];
+    const r = await runAutopilot({ root: ".", mvpb, agent, sleep: async () => {}, log: (l) => log.push(l) });
+    expect(r.status).toBe("complete");
+    expect(agent.prompts.filter((p) => p.includes("plan-review"))).toHaveLength(1); // the reviewer ran once, not again
+    expect(log.join("\n")).toContain("Plan review failed (round 1 of 3)");
+  });
+
+  test("a resume does not ask for the requirement again when an earlier run saved it", async () => {
+    const root = mkdtempSync(join(tmpdir(), "mvpb-resume-"));
+    try {
+      mkdirSync(join(root, ".mvpb", "draft"), { recursive: true });
+      writeFileSync(join(root, ".mvpb", "draft", "requirement.md"), "A gym website with a hero section.");
+      const mvpb: MvpbRunner = async (args) => ({ code: 0, text: args[0] === "next" ? JSON.stringify({ kind: "step", step: "intake", role: "interviewer", outputs: [] }) : "" });
+      const agent = new Agent();
+      await runAutopilot({ root, mvpb, agent, maxIterations: 1, sleep: async () => {}, log: () => {} });
+      expect(agent.prompts).toHaveLength(1);
+      expect(agent.prompts[0]).toContain("A gym website with a hero section.");
+      // and with nothing saved and nothing passed it still asks
+      const empty = mkdtempSync(join(tmpdir(), "mvpb-empty-"));
+      const r = await runAutopilot({ root: empty, mvpb, agent: new Agent(), sleep: async () => {}, log: () => {} });
+      expect(r.status === "needs-user" && r.reason).toContain("--requirement");
+      rmSync(empty, { recursive: true, force: true });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("when it gives up it says why: what mvpb done reported and what the agent last said", async () => {
+    const w = world("step", Array.from({ length: 10 }, () => ({ code: 1, text: "design check failed\narchitecture.md is missing: Security" })));
+    const agent: AgentRunner = { run: async () => ({ ok: true, text: "I wrote the files but could not run the checker." }) };
+    const r = await runAutopilot(opts(w, agent));
+    expect(r.status).toBe("stopped");
+    const reason = r.status === "stopped" ? r.reason : "";
+    expect(reason).toContain("architecture.md is missing: Security");
+    expect(reason).toContain("I wrote the files but could not run the checker.");
+  });
+
+  test("with the setup defaults accepted, intake and plan are told not to decide the stack; other steps are not", () => {
+    const hint = "decided later by the setup step";
+    expect(agentPrompt({ kind: "step", step: "intake", role: "interviewer" }, "x", ".claude/skills/mvpb", true, undefined, true)).toContain(hint);
+    expect(agentPrompt({ kind: "step", step: "plan", role: "planner" }, undefined, ".claude/skills/mvpb", true, undefined, true)).toContain(hint);
+    expect(agentPrompt({ kind: "step", step: "design", role: "designer" }, undefined, ".claude/skills/mvpb", true, undefined, true)).not.toContain(hint);
+    expect(agentPrompt({ kind: "step", step: "intake", role: "interviewer" }, "x")).not.toContain(hint);
+  });
 });

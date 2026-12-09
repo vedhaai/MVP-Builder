@@ -87,6 +87,10 @@ The user typed: $ARGUMENTS
    - Complete: show the closing message exactly as printed.
    - Stopped on an approval wait that timed out, a blocked story, a limit that never reset, or an error: show the reason and the command that fixes it (for example \`mvpb unblock <story> --note "..."\`), then say to type /mvpb:autopilot again.
 
+Rules while it runs and when it stops:
+- Before you start it, if the requirement does not name the technology, say in one line that setup will use React, Node/Express and PostgreSQL by default. If it describes a brochure or marketing site with no accounts, saving or admin, ask the user once whether to add "static site, React only, no backend, no database" to the requirement (offer it as a choice; never change their words without their yes).
+- If the run stops with a failure, show the reason (it includes what \`mvpb done\` reported and the agent's last message) and the command that fixes it, then stop. Do not start a new workspace or a new build, do not change the requirement, do not do the build steps or edit its files yourself, and do not restart it more than once without telling the user what you saw. Once is fine when the reason says it is safe to try again (a usage limit, an outage).
+
 Never push code yourself (use \`mvpb push\`), never edit .mvpb/, never ask for tokens.`,
     "[requirement or @file] [options]",
   ),

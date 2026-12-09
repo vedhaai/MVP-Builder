@@ -127,6 +127,7 @@ test("every agent with chat commands gets an autopilot command that only asks fo
     expect(t, agent).toContain("the plan approval and the design approval");
     expect(t, agent).toContain("in their own terminal");
     expect(t, agent).toContain("never ask for tokens");
+    expect(t, agent).toContain("Do not start a new workspace");
     if (agent === "codex" || agent === "gemini") {
       // headless agents: the command starts `mvpb run` detached with their own sign-in and waits for the approvals
       expect(t, agent).toContain(`mvpb run --agent ${agent} --login --accept-setup-defaults --wait-for-approval`);

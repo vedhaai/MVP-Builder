@@ -54,6 +54,9 @@ test("/mvpb:autopilot runs mvpb run in the background with the login flag and ne
   expect(t).toContain("$ARGUMENTS");
   expect(t).toContain("in their own terminal");
   expect(t).toContain("never ask for tokens");
+  // what went wrong in a real run: the chat agent started a second workspace and edited files itself
+  expect(t).toContain("Do not start a new workspace");
+  expect(t).toContain("React, Node/Express and PostgreSQL by default");
 });
 
 test("heavy roles run in fresh subagents and the loop carries on by itself, with no /clear step", async () => {

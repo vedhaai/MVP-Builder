@@ -6,6 +6,9 @@
  * and design approval, setup answers, overrides) are never automated: the run stops and says so.
  */
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 export type AgentError =
   /** 429 with a retry-after: wait that long and go on. */
   | { kind: "rate_limit"; retryAfterMs: number }
@@ -119,7 +122,7 @@ export function doneArgs(n: Next): string[] {
   return n.storyId ? ["done", n.storyId] : n.step === "wave-review" ? ["done", "wave-review", "--wave", String(n.wave)] : ["done", String(n.step)];
 }
 
-export function agentPrompt(n: Next, requirement: string | undefined, rolesDir = ".claude/skills/mvpb", subagents = true, previousIssue?: string): string {
+export function agentPrompt(n: Next, requirement: string | undefined, rolesDir = ".claude/skills/mvpb", subagents = true, previousIssue?: string, techDecidedBySetup = false): string {
   const subject = n.storyId ? `story ${n.storyId}` : `step "${n.step}"`;
   const done = `mvpb ${doneArgs(n).join(" ")}`;
   const lines = [
@@ -131,11 +134,26 @@ export function agentPrompt(n: Next, requirement: string | undefined, rolesDir =
   if (previousIssue) lines.push(`A previous attempt at this step ended without it being marked done. When the CLI checked it, \`${done}\` reported:
 ${previousIssue}
 The files from that attempt may already be there: fix exactly what it reports instead of starting over, then run \`${done}\`.`);
+  // With the setup defaults accepted, the stack is fixed later (and from the requirement's own words, if it names one).
+  // A plan that announces "a static site, no backend" then contradicts the design and fails its review.
+  if (techDecidedBySetup && (n.step === "intake" || n.step === "plan")) {
+    lines.push("The technology is decided later by the setup step, not by you. Do not write that the product is a static site, has no backend or database, or uses any particular stack, unless the requirement itself says so. Describe features, pages and user journeys only.");
+  }
   if (n.role === "reviewer" && subagents) lines.push("Do not review in this session: delegate to the mvpb-reviewer subagent, then save its JSON where the CLI expects it.");
   if (n.step === "intake" && requirement) {
     lines.push(requirement.startsWith("@") ? `The requirement is in the file ${requirement.slice(1)}: read it and save it verbatim as requirement.md.` : `The requirement is: ${requirement}`);
   }
   return lines.join("\n");
+}
+
+/** The requirement an earlier run saved (.mvpb/draft/requirement.md), so a resume does not need it passed again. */
+function savedRequirement(root: string): string | undefined {
+  try {
+    const t = readFileSync(join(root, ".mvpb", "draft", "requirement.md"), "utf8").trim();
+    return t || undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcome> {
@@ -157,6 +175,9 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
   let sameCount = 0;
   /** The step for which autopilot already ran `mvpb done` itself, and what that said when it failed. */
   let autoDoneKey = "";
+  /** The requirement: what was passed, else what an earlier run already saved in the workspace. */
+  let requirement = o.requirement;
+  let lastAgentText = "";
   let doneIssue: string | undefined;
 
   const out = (r: Omit<AutopilotOutcome, "spentUsd"> & { reason?: string }): AutopilotOutcome => ({ ...r, spentUsd: spent }) as AutopilotOutcome;
@@ -237,7 +258,8 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
     }
 
     // --- steps that need the agent
-    if (n.step === "intake" && !o.requirement) return needsUser("Pass the product requirement with --requirement <text or @file>.");
+    if (n.step === "intake" && !requirement) requirement = savedRequirement(o.root);
+    if (n.step === "intake" && !requirement) return needsUser("Pass the product requirement with --requirement <text or @file>.");
     const key = `${n.step}|${n.storyId ?? ""}|${n.wave ?? ""}`;
     sameCount = key === lastKey ? sameCount + 1 : 1;
     lastKey = key;
@@ -253,16 +275,29 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
         continue;
       }
       doneIssue = d.text.trim().split(/\r?\n/).slice(-12).join("\n").slice(-1500);
+      const again = parseNext((await o.mvpb(["next", "--json"])).text);
+      if (!again || again.kind !== "step" || `${again.step}|${again.storyId ?? ""}|${again.wave ?? ""}` !== key) {
+        // not a failure to finish: the CLI acted on the work (a failed review, for one, sends the build back to design)
+        log(`mvpb ${doneArgs(n).join(" ")}: ${doneIssue.split("\n")[0] ?? ""}`);
+        continue;
+      }
       log(`mvpb ${doneArgs(n).join(" ")} did not pass yet; the agent is given what it reported.`);
     }
-    if (sameCount > 5) return stopped(`The agent has run ${sameCount - 1} times on ${n.storyId ?? n.step} but the CLI has not moved on: ${n.description ?? ""}`);
+    if (sameCount > 5) {
+      const why = [
+        doneIssue ? `\`mvpb ${doneArgs(n).join(" ")}\` reported:\n${doneIssue}` : "",
+        lastAgentText ? `The agent's last message: ${lastAgentText}` : "",
+      ].filter(Boolean).join("\n");
+      return stopped(`The agent has run ${sameCount - 1} times on ${n.storyId ?? n.step} but the CLI has not moved on: ${n.description ?? ""}${why ? `\n${why}` : ""}`);
+    }
 
     log(`Agent: ${n.storyId ?? n.step} (${n.role})`);
     let outage = 0;
     let failures = 0;
     for (;;) {
-      const r = await o.agent.run(agentPrompt(n, o.requirement, o.rolesDir, o.subagents, autoDoneKey === key ? doneIssue : undefined), { cwd: o.root, maxTurns: o.maxTurns ?? 60 });
+      const r = await o.agent.run(agentPrompt(n, requirement, o.rolesDir, o.subagents, autoDoneKey === key ? doneIssue : undefined, o.acceptSetupDefaults === true), { cwd: o.root, maxTurns: o.maxTurns ?? 60 });
       spent += r.costUsd ?? 0;
+      lastAgentText = r.text.trim().replace(/\s+/g, " ").slice(-350);
       if (o.maxBudgetUsd !== undefined && spent > o.maxBudgetUsd) {
         return stopped(`The budget of $${o.maxBudgetUsd} is used up ($${spent.toFixed(2)} spent). Raise it with --max-budget-usd and run mvpb run again.`);
       }

@@ -62,6 +62,10 @@ The user typed: ${args}
 4. Tell the user, in a few lines: it is running; it will ask for exactly two approvals, the plan and then the design; when mvpb-autopilot.log shows "APPROVAL NEEDED" (or \`mvpb status\` shows an approval waiting) they run \`mvpb approve\` in their own terminal (it needs an interactive terminal; you cannot do it for them); the run waits and carries on by itself once they have; every step is a fresh session, and a usage limit is waited out and resumed without them. If your tools cannot keep a background process alive after this turn, say so and give them the exact command to run in their own terminal instead.
 5. Do not poll. Read mvpb-autopilot.log only when the user asks. If it shows an approval is waiting, summarize the plan or the design in a few lines. If the run ended, tell the user what happened and the command that fixes it; when it completed, show the closing message exactly as printed.
 
+Rules while it runs and when it stops:
+- Before you start it, if the requirement does not name the technology, say in one line that setup will use React, Node/Express and PostgreSQL by default. If it describes a brochure or marketing site with no accounts, saving or admin, ask the user once whether to add "static site, React only, no backend, no database" to the requirement (offer it as a choice; never change their words without their yes).
+- If the run stops with a failure, show the reason (it includes what \`mvpb done\` reported and the agent's last message) and the command that fixes it, then stop. Do not start a new workspace or a new build, do not change the requirement, do not do the build steps or edit its files yourself, and do not restart it more than once without telling the user what you saw. Once is fine when the reason says it is safe to try again (a usage limit, an outage).
+
 Never push code yourself (use \`mvpb push\`), never edit .mvpb/, never ask for tokens.`;
   }
   return `Run the whole build now, with as little interruption as possible. The user is only asked for two things: the plan approval and the design approval. Do not ask anything else.

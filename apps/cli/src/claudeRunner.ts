@@ -9,15 +9,23 @@ import { claudeOllamaEnv, type LocalModel } from "./ollama.js";
 import { CLAUDE_SPEC, findAgentBinary, notFoundHint } from "./agentBinary.js";
 import { launch, resolveLaunch } from "./spawnSafe.js";
 
-export const ALLOWED_TOOLS = [
-  "Read", "Edit", "Write", "Glob", "Grep", "Task",
+/**
+ * On Windows Claude Code runs shell commands with its PowerShell tool, not Bash, and unattended ("dontAsk")
+ * it denies whatever is not allowed. Allowing only Bash(...) meant `mvpb done` was refused, so no step ever
+ * finished and the same step ran again and again. Every Bash rule therefore has a PowerShell twin.
+ * (Checked against a real headless run: `PowerShell(mvpb *)` allows, and a PowerShell deny wins over it.)
+ */
+const withPowerShell = (rules: string[]): string[] => [...rules, ...rules.filter((r) => r.startsWith("Bash(")).map((r) => `PowerShell(${r.slice(5)}`)];
+
+export const ALLOWED_TOOLS = withPowerShell([
+  "Read", "Edit", "Write", "Glob", "Grep", "Task", "Agent",
   "Bash(mvpb *)", "Bash(git *)", "Bash(pnpm *)", "Bash(npm *)", "Bash(npx *)", "Bash(node *)",
   "Bash(ls *)", "Bash(mkdir *)", "Bash(cat *)",
   // other stacks: language toolchains, package managers and containers
   "Bash(python *)", "Bash(python3 *)", "Bash(pip *)", "Bash(pytest *)", "Bash(uv *)", "Bash(dotnet *)", "Bash(go *)",
   "Bash(cargo *)", "Bash(mvn *)", "Bash(gradle *)", "Bash(./gradlew *)", "Bash(bundle *)", "Bash(rails *)",
   "Bash(composer *)", "Bash(php *)", "Bash(docker *)", "Bash(yarn *)", "Bash(bun *)",
-];
+]);
 
 /**
  * Commands the agent may never run, whatever the allow-list says (deny wins). Pushing is `mvpb push`;
@@ -29,7 +37,12 @@ const DENIED = [
   "npm publish", "pnpm publish", "yarn publish", "npm login", "npm adduser", "npm token", "npm config", "pnpm config",
   "rm -rf", "docker login", "docker push", "docker run --privileged", "docker run --pid=host", "docker run -v /*",
 ];
-export const DENIED_TOOLS = DENIED.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]);
+// PowerShell's own spellings of a recursive delete are denied as well as the Bash one
+const DENIED_POWERSHELL_ONLY = ["Remove-Item -Recurse", "rm -r", "ri -r", "del -Recurse", "rd /s", "rmdir /s"];
+export const DENIED_TOOLS = [
+  ...DENIED.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]),
+  ...[...DENIED, ...DENIED_POWERSHELL_ONLY].flatMap((c) => [`PowerShell(${c})`, `PowerShell(${c} *)`]),
+];
 
 /**
  * What the agent gets from our environment: an allow-list, so a secret we did not think of (a Stripe

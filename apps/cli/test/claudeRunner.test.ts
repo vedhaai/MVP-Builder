@@ -107,6 +107,17 @@ describe("claude headless runner", () => {
     expect(p).toBeInstanceOf(Promise);
   });
 
+  test("on Windows the agent runs commands through PowerShell, so mvpb and the toolchain are allowed there too, and the denials follow", () => {
+    const args = claudeArgs("do it", 20);
+    const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
+    const denied = args.slice(args.indexOf("--disallowedTools") + 1);
+    expect(allowed).toEqual(expect.arrayContaining(["Bash(mvpb *)", "PowerShell(mvpb *)", "PowerShell(git *)", "PowerShell(pnpm *)", "PowerShell(docker *)"]));
+    expect(denied).toEqual(expect.arrayContaining(["PowerShell(git push *)", "PowerShell(git config *)", "PowerShell(npm publish *)", "PowerShell(mvpb destroy *)", "PowerShell(Remove-Item -Recurse *)", "PowerShell(rm -r *)"]));
+    // every allowed shell prefix is a command, never a bare wildcard
+    expect(allowed).not.toContain("PowerShell(*)");
+    expect(allowed).not.toContain("Bash(*)");
+  });
+
   test("it refuses to start without an API key", async () => {
     expect(() => ClaudeHeadless.requireApiKey({})).toThrow(/ANTHROPIC_API_KEY/);
     expect(() => new ClaudeHeadless({}).run("x", { cwd: ".", maxTurns: 1 })).toThrow(/--claude-login/);

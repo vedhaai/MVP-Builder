@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## 1.0.0
+- Autopilot: the agent may now run the everyday commands of a PowerShell session (moving around, reading and writing files, waiting, starting a dev server, asking localhost whether it is up); deleting and the wider network stay refused. When a step cannot finish because Claude Code refused a command, the stop message now names the command.
 - Fix: the same test-tool output folders no longer block starting or finishing a story ("has uncommitted changes. Commit or discard them").
 - Fix: folders that test tools write (`test-results`, `playwright-report`, `coverage`) and a project forgot to ignore no longer stop a run as "uncommitted changes that belong to no story".
 - Fix: a freshly created board could fail `verify` with "board item not found" because GitHub's issue list lags behind issues created a moment ago (seen in a live run). A missing item is now looked up again a few times before it counts as missing. The repeated "is deprecated" lines GitHub's API adds to responses are no longer printed on every call.

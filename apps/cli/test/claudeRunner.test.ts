@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { findClaudeBinary, ClaudeHeadless, agentEnv, claudeArgs, classifyClaudeOutput, parseResetTime } from "../src/claudeRunner.js";
+import { findClaudeBinary, ClaudeHeadless, agentEnv, claudeArgs, ALLOWED_TOOLS, DENIED_TOOLS, classifyClaudeOutput, parseResetTime } from "../src/claudeRunner.js";
 
 const result = (o: Record<string, unknown>) => JSON.stringify({ type: "result", ...o });
 
@@ -173,3 +173,19 @@ describe("finding Claude Code when it is not on PATH (the editor chat)", () => {
   });
 });
 
+
+describe("what the agent may run, and saying what it was refused", () => {
+  test("a PowerShell session's everyday commands are allowed, deleting is not", () => {
+    for (const c of ["PowerShell(Set-Location *)", "PowerShell(Get-ChildItem *)", "PowerShell(Start-Process *)", "PowerShell(Invoke-WebRequest http://localhost*)", "Bash(cd *)"]) {
+      expect(ALLOWED_TOOLS).toContain(c);
+    }
+    expect(ALLOWED_TOOLS.some((r) => /Remove-Item|\brm\b|Stop-Process|Invoke-WebRequest \*|curl \*/.test(r))).toBe(false);
+    expect(DENIED_TOOLS).toContain("PowerShell(Remove-Item -Recurse *)");
+  });
+  test("a refused command is named in the result", () => {
+    const out = JSON.stringify({ result: "I could not finish.", is_error: false, subtype: "success", permission_denials: [{ tool_name: "PowerShell", tool_input: { command: "Stop-Process -Name node" } }] });
+    const r = classifyClaudeOutput(out, "", 0);
+    expect(r.text).toContain("I could not finish.");
+    expect(r.text).toContain("PowerShell: Stop-Process -Name node");
+  });
+});

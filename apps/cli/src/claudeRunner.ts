@@ -17,7 +17,25 @@ import { launch, resolveLaunch } from "./spawnSafe.js";
  */
 const withPowerShell = (rules: string[]): string[] => [...rules, ...rules.filter((r) => r.startsWith("Bash(")).map((r) => `PowerShell(${r.slice(5)}`)];
 
-export const ALLOWED_TOOLS = withPowerShell([
+/**
+ * The everyday commands of a PowerShell session (and their shell twins): moving around, reading and writing
+ * files, waiting, starting a dev server and asking localhost whether it is up. Deleting (Remove-Item, rm) is
+ * not here on purpose, and the network is only localhost.
+ */
+const SHELL_BASICS = [
+  "Bash(cd *)", "Bash(pwd)", "Bash(echo *)", "Bash(sleep *)", "Bash(cp *)", "Bash(mv *)", "Bash(touch *)", "Bash(head *)", "Bash(tail *)",
+  "Bash(grep *)", "Bash(find *)", "Bash(sort *)", "Bash(wc *)", "Bash(curl http://localhost*)", "Bash(curl http://127.0.0.1*)",
+];
+const POWERSHELL_BASICS = [
+  "Set-Location", "Get-Location", "Push-Location", "Pop-Location", "cd", "pwd", "Get-ChildItem", "ls", "dir", "Get-Item", "Get-Content", "cat", "type",
+  "Set-Content", "Add-Content", "Out-File", "Test-Path", "New-Item", "Copy-Item", "Move-Item", "Select-String", "Write-Output", "Write-Host", "echo",
+  "Start-Sleep", "sleep", "Start-Process", "Get-Process", "Join-Path", "Resolve-Path", "Split-Path", "Measure-Object", "Sort-Object", "Where-Object",
+  "ForEach-Object", "Select-Object", "Get-Date", "ConvertTo-Json", "ConvertFrom-Json",
+  "Invoke-WebRequest http://localhost*", "Invoke-WebRequest http://127.0.0.1*", "Invoke-RestMethod http://localhost*", "Invoke-RestMethod http://127.0.0.1*",
+  "curl.exe http://localhost*", "curl.exe http://127.0.0.1*",
+].map((c) => (c.includes("*") ? `PowerShell(${c})` : `PowerShell(${c} *)`));
+
+export const ALLOWED_TOOLS = [...SHELL_BASICS, ...POWERSHELL_BASICS, ...withPowerShell([
   "Read", "Edit", "Write", "Glob", "Grep", "Task", "Agent",
   "Bash(mvpb *)", "Bash(git *)", "Bash(pnpm *)", "Bash(npm *)", "Bash(npx *)", "Bash(node *)",
   "Bash(ls *)", "Bash(mkdir *)", "Bash(cat *)",
@@ -25,7 +43,7 @@ export const ALLOWED_TOOLS = withPowerShell([
   "Bash(python *)", "Bash(python3 *)", "Bash(pip *)", "Bash(pytest *)", "Bash(uv *)", "Bash(dotnet *)", "Bash(go *)",
   "Bash(cargo *)", "Bash(mvn *)", "Bash(gradle *)", "Bash(./gradlew *)", "Bash(bundle *)", "Bash(rails *)",
   "Bash(composer *)", "Bash(php *)", "Bash(docker *)", "Bash(yarn *)", "Bash(bun *)",
-]);
+])];
 
 /**
  * Commands the agent may never run, whatever the allow-list says (deny wins). Pushing is `mvpb push`;
@@ -119,6 +137,19 @@ export function claudeArgs(prompt: string, maxTurns: number, model?: string, via
   ];
 }
 
+/** Which commands Claude Code refused (outside the allow-list): said in the result, so a stuck step names its cause. */
+export function deniedNote(json: Record<string, unknown> | undefined): string {
+  const list = Array.isArray(json?.["permission_denials"]) ? (json["permission_denials"] as Record<string, unknown>[]) : [];
+  const seen = new Set<string>();
+  for (const d of list) {
+    const input = (d["tool_input"] ?? {}) as Record<string, unknown>;
+    const what = String(input["command"] ?? input["file_path"] ?? "").replace(/\s+/g, " ").trim().slice(0, 120);
+    seen.add(`${String(d["tool_name"] ?? "tool")}: ${what}`);
+  }
+  return seen.size ? `
+[Autopilot refused ${seen.size} command(s) as outside its allow-list: ${[...seen].slice(0, 5).join(" | ")}]` : "";
+}
+
 /** Turns what Claude Code printed into a result. Pure, so it can be tested without an API. */
 export function classifyClaudeOutput(stdout: string, stderr: string, exitCode: number): AgentResult {
   let json: Record<string, unknown> | undefined;
@@ -133,7 +164,7 @@ export function classifyClaudeOutput(stdout: string, stderr: string, exitCode: n
   const cost = typeof json?.["total_cost_usd"] === "number" ? (json["total_cost_usd"] as number) : undefined;
   const isError = json ? json["is_error"] === true || (typeof json["subtype"] === "string" && json["subtype"] !== "success") : exitCode !== 0;
   const errors = Array.isArray(json?.["errors"]) ? (json["errors"] as unknown[]).map(String).join("; ") : "";
-  const text = (typeof json?.["result"] === "string" ? (json["result"] as string) : "") || errors || stdout.trim() || stderr.trim();
+  const text = ((typeof json?.["result"] === "string" ? (json["result"] as string) : "") || errors || stdout.trim() || stderr.trim()) + deniedNote(json);
   if (!isError && exitCode === 0) return { ok: true, text, ...(cost !== undefined ? { costUsd: cost } : {}) };
   const subtype = typeof json?.["subtype"] === "string" ? (json["subtype"] as string) : "";
   const message = (text || subtype || `exit code ${exitCode}`).trim();

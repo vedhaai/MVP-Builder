@@ -146,6 +146,8 @@ export class GitHubProvider implements Provider {
     this.octokit = new Octokit({
       auth: o.token,
       ...(o.baseUrl ? { baseUrl: o.baseUrl } : {}),
+      // GitHub marks some endpoints "deprecated" in a response header and Octokit prints it for every call: noise in a long run
+      log: { debug: () => {}, info: () => {}, warn: (m: string) => { if (!/is deprecated/.test(m)) console.warn(m); }, error: (m: string) => console.error(m) },
       // our own retry handles limits, so the throttle and retry plugins stay off
       throttle: { enabled: false },
       retry: { enabled: false },

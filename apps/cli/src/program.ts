@@ -83,8 +83,16 @@ function engineFor(ctx: CliContext, getServices?: () => Services): Engine {
         const repos = st.setup["repos"] as Record<string, { owner: string; name: string }> | undefined;
         const target = repos?.[String(st.setup["layout"]) === "separate" ? "spec" : "main"];
         if (!target) return "unknown";
-        board ??= await s.providerFor(token).listWorkItems({ owner: target.owner, name: target.name });
-        const found = board.find((i) => String(i.number) === externalId);
+        const list = () => s.providerFor(token).listWorkItems({ owner: target.owner, name: target.name });
+        board ??= await list();
+        let found = board.find((i) => String(i.number) === externalId);
+        // GitHub's issue list lags a little behind issues created a moment ago (seen live: the last story
+        // of a fresh board "not found"). Look again a few times before calling an item missing.
+        for (let tries = 0; !found && tries < 4; tries++) {
+          await (s.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms))))(2500);
+          board = await list();
+          found = board.find((i) => String(i.number) === externalId);
+        }
         return found ? (found.closed ? "closed" : "open") : undefined;
       } catch {
         return "unknown";

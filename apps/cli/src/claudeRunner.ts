@@ -6,7 +6,10 @@
  */
 import type { AgentError, AgentResult, AgentRunner } from "./autopilot.js";
 import { claudeOllamaEnv, type LocalModel } from "./ollama.js";
-import { launch, resolveLaunch } from "./spawnSafe.js";
+import { existsSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { delimiter, join } from "node:path";
+import { findOnPath, launch, resolveLaunch } from "./spawnSafe.js";
 
 export const ALLOWED_TOOLS = [
   "Read", "Edit", "Write", "Glob", "Grep", "Task",
@@ -171,6 +174,62 @@ export function classifyError(message: string, subtype = "", now: number = Date.
   return { kind: "failed", message };
 }
 
+const CLAUDE_NOT_FOUND_HINT =
+  "Autopilot looks for Claude Code on PATH, then in the editor extension that started this session. Install Claude Code (https://claude.com/claude-code) or set MVPB_CLAUDE_PATH to the claude program.";
+
+const isFile = (p: string): boolean => {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/** Compares two dotted versions, newest last (2.1.339 > 2.1.34). */
+const byVersion = (a: string, b: string): number => {
+  const n = (s: string) => (/(\d+(?:\.\d+)+)/.exec(s)?.[1] ?? "0").split(".").map(Number);
+  const [x, y] = [n(a), n(b)];
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) - (y[i] ?? 0);
+  return 0;
+};
+
+/**
+ * Finds the Claude Code program to drive, so autopilot works from the chat without a separate terminal
+ * install or login. In order: MVPB_CLAUDE_PATH; `claude` on PATH; CLAUDE_CODE_EXECPATH (set for everything
+ * a Claude Code session starts, such as the VS Code chat); the newest copy bundled in an editor extension
+ * (VS Code, Insiders, Cursor). All of them read the same sign-in in ~/.claude, so the chat's login is used.
+ * Falls back to plain "claude", which fails with a clear message if nothing was found.
+ */
+export function findClaudeBinary(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform, home: string = homedir()): string {
+  const explicit = env["MVPB_CLAUDE_PATH"];
+  if (explicit && isFile(explicit)) return explicit;
+  const onPath =
+    platform === "win32"
+      ? findOnPath("claude", env)
+      : (env["PATH"] ?? "").split(delimiter).filter(Boolean).map((d) => join(d, "claude")).find((c) => existsSync(c) && isFile(c));
+  if (onPath) return "claude";
+  const exec = env["CLAUDE_CODE_EXECPATH"];
+  if (exec && isFile(exec)) return exec;
+  const exe = platform === "win32" ? "claude.exe" : "claude";
+  const found: string[] = [];
+  for (const editor of [".vscode", ".vscode-insiders", ".cursor"]) {
+    const dir = join(home, editor, "extensions");
+    let names: string[] = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const n of names) {
+      if (!n.startsWith("anthropic.claude-code-")) continue;
+      const bin = join(dir, n, "resources", "native-binary", exe);
+      if (isFile(bin)) found.push(bin);
+    }
+  }
+  found.sort(byVersion);
+  return found.at(-1) ?? "claude";
+}
+
 export class ClaudeHeadless implements AgentRunner {
   constructor(
     private readonly env: NodeJS.ProcessEnv = process.env,
@@ -192,7 +251,8 @@ export class ClaudeHeadless implements AgentRunner {
   run(prompt: string, opts: { cwd: string; maxTurns: number }): Promise<AgentResult> {
     if (!this.local && !this.claudeLogin) ClaudeHeadless.requireApiKey(this.env);
     return new Promise((resolve) => {
-      const l = resolveLaunch(this.command, this.env);
+      const command = this.command === "claude" ? findClaudeBinary(this.env) : this.command;
+      const l = resolveLaunch(command, this.env);
       let child;
       try {
         child = launch(l, claudeArgs(prompt, opts.maxTurns, this.local?.model, l.batch), {
@@ -202,14 +262,14 @@ export class ClaudeHeadless implements AgentRunner {
         });
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
-        resolve({ ok: false, text: message, error: { kind: "failed", message: `could not start ${this.command}: ${message}` } });
+        resolve({ ok: false, text: message, error: { kind: "failed", message: `could not start ${command}: ${message}. ${CLAUDE_NOT_FOUND_HINT}` } });
         return;
       }
       let out = "";
       let err = "";
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));
       child.stderr.on("data", (d: Buffer) => (err += d.toString()));
-      child.on("error", (e) => resolve({ ok: false, text: e.message, error: { kind: "failed", message: `could not start ${this.command}: ${e.message}` } }));
+      child.on("error", (e) => resolve({ ok: false, text: e.message, error: { kind: "failed", message: `could not start ${command}: ${e.message}. ${CLAUDE_NOT_FOUND_HINT}` } }));
       child.on("close", (code) => resolve(classifyClaudeOutput(out, err, code ?? 1)));
     });
   }

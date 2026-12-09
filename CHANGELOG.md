@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Autopilot now finds Claude Code when `claude` is not on PATH (for example in the VS Code chat): it uses the program the session runs from, or the copy bundled in the editor extension, and reads the same sign-in as the chat. Set `MVPB_CLAUDE_PATH` to point at a specific program.
 - Removed the unused built-in app templates (Node/Express, Django, static site). Since 2026-12-01 the CLI has not generated apps from them: the agent scaffolds the project in the first story. The published package gets smaller. The "generated app" security headers entry below applied to those templates only.
 - Security: on Windows the agent CLIs (`claude`, `codex`, `gemini`) are no longer started through a shell with the prompt on the command line, which let shell characters in a prompt run commands. Real programs are started directly; `.cmd` shims get the prompt on stdin and only safe, quoted arguments.
 - Dependencies: dev-only `cross-spawn` and `minimatch` pinned to patched versions (no known advisories in `pnpm audit`).

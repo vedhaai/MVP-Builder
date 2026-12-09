@@ -1,5 +1,8 @@
-import { describe, expect, test } from "vitest";
-import { ClaudeHeadless, agentEnv, claudeArgs, classifyClaudeOutput, parseResetTime } from "../src/claudeRunner.js";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { findClaudeBinary, ClaudeHeadless, agentEnv, claudeArgs, classifyClaudeOutput, parseResetTime } from "../src/claudeRunner.js";
 
 const result = (o: Record<string, unknown>) => JSON.stringify({ type: "result", ...o });
 
@@ -109,3 +112,53 @@ describe("claude headless runner", () => {
     expect(() => new ClaudeHeadless({}).run("x", { cwd: ".", maxTurns: 1 })).toThrow(/--claude-login/);
   });
 });
+
+describe("finding Claude Code when it is not on PATH (the editor chat)", () => {
+  let home: string;
+  beforeEach(() => (home = mkdtempSync(join(tmpdir(), "mvpb-claude-"))));
+  afterEach(() => rmSync(home, { recursive: true, force: true }));
+  const bin = (editor: string, ext: string, exe = "claude.exe") => {
+    const p = join(home, editor, "extensions", `anthropic.claude-code-${ext}-win32-x64`, "resources", "native-binary", exe);
+    mkdirSync(dirname(p), { recursive: true });
+    writeFileSync(p, "x");
+    return p;
+  };
+  const mkEnv = () => ({ PATH: join(home, "empty"), PATHEXT: ".EXE;.CMD" });
+
+  test("uses the copy bundled in the editor extension, the newest one", () => {
+    bin(".vscode", "2.1.34");
+    const newest = bin(".vscode", "2.1.339");
+    expect(findClaudeBinary(mkEnv(), "win32", home)).toBe(newest);
+  });
+
+  test("prefers the program the running session names, then an explicit MVPB_CLAUDE_PATH", () => {
+    bin(".vscode", "2.1.339");
+    const exec = join(home, "session-claude.exe");
+    writeFileSync(exec, "x");
+    expect(findClaudeBinary({ ...mkEnv(), CLAUDE_CODE_EXECPATH: exec }, "win32", home)).toBe(exec);
+    const mine = join(home, "mine.exe");
+    writeFileSync(mine, "x");
+    expect(findClaudeBinary({ ...mkEnv(), CLAUDE_CODE_EXECPATH: exec, MVPB_CLAUDE_PATH: mine }, "win32", home)).toBe(mine);
+  });
+
+  test("keeps plain claude when it is on PATH, and when nothing is found", () => {
+    bin(".vscode", "2.1.339");
+    const dir = join(home, "bin");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "claude.exe"), "x");
+    expect(findClaudeBinary({ PATH: dir, PATHEXT: ".EXE" }, "win32", home)).toBe("claude");
+    expect(findClaudeBinary(mkEnv(), "win32", join(home, "nowhere"))).toBe("claude");
+  });
+
+  test("works on Linux and macOS names too", () => {
+    const p = bin(".vscode", "3.0.1", "claude");
+    expect(findClaudeBinary({ PATH: "" }, "linux", home)).toBe(p);
+  });
+
+  test("a start failure says where it looked", async () => {
+    const r = await new ClaudeHeadless({ PATH: "" }, "definitely-not-a-real-command-mvpb", undefined, true).run("x", { cwd: ".", maxTurns: 1 });
+    expect(r.ok).toBe(false);
+    expect(r.error?.kind === "failed" && r.error.message).toMatch(/MVPB_CLAUDE_PATH/);
+  });
+});
+

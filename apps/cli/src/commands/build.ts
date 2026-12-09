@@ -2,7 +2,7 @@ import { runGit } from "@mvpb/providers-core";
 import { completionMessage } from "../handover.js";
 import { prepareStory } from "../story.js";
 import { runAutopilot, type AgentRunner, type MvpbRunner } from "../autopilot.js";
-import { ClaudeHeadless } from "../claudeRunner.js";
+import { ClaudeHeadless, findClaudeBinary } from "../claudeRunner.js";
 import { AGENT_IDS, agentSpec } from "../agents.js";
 import { PlainHeadless, hasHeadless, headlessIds, headlessKeyVars } from "../headless.js";
 import { connectOllama, type LocalModel } from "../ollama.js";
@@ -141,6 +141,8 @@ export function registerBuildCommands({ program, ctx, svc, eng, tryBoardSync }: 
         runner = new PlainHeadless(o.agent, process.env, undefined, local, login);
       } else {
         if (!local && !login) ClaudeHeadless.requireApiKey();
+        const bin = findClaudeBinary();
+        if (bin !== "claude") ctx.out(`Claude Code is not on PATH here, so autopilot uses the copy from your editor: ${bin}. It reads the same sign-in as your chat.`);
         runner = new ClaudeHeadless(process.env, "claude", local, login);
       }
       const run: MvpbRunner = async (args) => {

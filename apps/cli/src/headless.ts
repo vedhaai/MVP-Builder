@@ -9,6 +9,7 @@ import { agentEnv, classifyError } from "./claudeRunner.js";
 import { isAgentId, type AgentId } from "./agents.js";
 import { CREW_DIR } from "./crewai.js";
 import type { LocalModel } from "./ollama.js";
+import { AGENT_SPECS, findAgentBinary, notFoundHint } from "./agentBinary.js";
 import { launch, resolveLaunch } from "./spawnSafe.js";
 
 /** Environment the agent gets: its own API key, no other logins, no git or cloud tokens. */
@@ -82,6 +83,15 @@ export class PlainHeadless implements AgentRunner {
     private readonly login = false,
   ) {
     this.p = { ...PROFILES[id], ...(command ? { command } : {}) };
+    this.explicitCommand = !!command;
+  }
+
+  private readonly explicitCommand: boolean;
+
+  /** The program to start: for Codex and Gemini, when it is not on PATH, the copy the editor keeps. */
+  private program(): string {
+    const spec = AGENT_SPECS[this.id];
+    return !this.explicitCommand && spec ? findAgentBinary(spec, this.env) : this.p.command;
   }
 
   static requireApiKey(id: HeadlessId, env: NodeJS.ProcessEnv = process.env): void {
@@ -93,7 +103,9 @@ export class PlainHeadless implements AgentRunner {
 
   run(prompt: string, opts: { cwd: string; maxTurns: number }): Promise<AgentResult> {
     return new Promise((resolve) => {
-      const l = resolveLaunch(this.p.command, this.env);
+      const command = this.program();
+      const l = resolveLaunch(command, this.env);
+      const hint = AGENT_SPECS[this.id] ? ` ${notFoundHint(AGENT_SPECS[this.id]!, this.p.label)}` : "";
       const viaStdin = l.batch && !!this.p.stdinOk;
       const args = this.id === "codex" ? codexArgs(prompt, this.local?.model, viaStdin, this.env) : this.p.args(prompt, viaStdin);
       let child;
@@ -105,14 +117,14 @@ export class PlainHeadless implements AgentRunner {
         });
       } catch (e) {
         const message = e instanceof Error ? e.message : String(e);
-        resolve({ ok: false, text: message, error: { kind: "failed", message: `could not start ${this.p.command}: ${message}` } });
+        resolve({ ok: false, text: message, error: { kind: "failed", message: `could not start ${command}: ${message}.${hint}` } });
         return;
       }
       let out = "";
       let err = "";
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));
       child.stderr.on("data", (d: Buffer) => (err += d.toString()));
-      child.on("error", (e) => resolve({ ok: false, text: e.message, error: { kind: "failed", message: `could not start ${this.p.command}: ${e.message}` } }));
+      child.on("error", (e) => resolve({ ok: false, text: e.message, error: { kind: "failed", message: `could not start ${command}: ${e.message}.${hint}` } }));
       child.on("close", (code) => resolve(classifyPlainOutput(out, err, code ?? 1)));
     });
   }

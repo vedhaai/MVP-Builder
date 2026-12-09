@@ -2,6 +2,7 @@ import { runGit } from "@mvpb/providers-core";
 import { completionMessage } from "../handover.js";
 import { prepareStory } from "../story.js";
 import { runAutopilot, type AgentRunner, type MvpbRunner } from "../autopilot.js";
+import { AGENT_SPECS, findAgentBinary } from "../agentBinary.js";
 import { ClaudeHeadless, findClaudeBinary } from "../claudeRunner.js";
 import { AGENT_IDS, agentSpec } from "../agents.js";
 import { PlainHeadless, hasHeadless, headlessIds, headlessKeyVars } from "../headless.js";
@@ -137,6 +138,9 @@ export function registerBuildCommands({ program, ctx, svc, eng, tryBoardSync }: 
       }
       let runner: AgentRunner;
       if (hasHeadless(o.agent)) {
+        const spec2 = AGENT_SPECS[o.agent];
+        const bin = spec2 ? findAgentBinary(spec2) : o.agent;
+        if (spec2 && bin !== spec2.name) ctx.out(`${spec.label} is not on PATH here, so autopilot uses the copy from your editor: ${bin}. It reads the same sign-in as your chat.`);
         if (!local && !login) PlainHeadless.requireApiKey(o.agent);
         runner = new PlainHeadless(o.agent, process.env, undefined, local, login);
       } else {

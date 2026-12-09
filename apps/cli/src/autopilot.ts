@@ -114,15 +114,23 @@ export function parseNext(text: string): Next | undefined {
   }
 }
 
-export function agentPrompt(n: Next, requirement: string | undefined, rolesDir = ".claude/skills/mvpb", subagents = true): string {
+/** The `mvpb done` arguments that finish the step or story `n` describes. */
+export function doneArgs(n: Next): string[] {
+  return n.storyId ? ["done", n.storyId] : n.step === "wave-review" ? ["done", "wave-review", "--wave", String(n.wave)] : ["done", String(n.step)];
+}
+
+export function agentPrompt(n: Next, requirement: string | undefined, rolesDir = ".claude/skills/mvpb", subagents = true, previousIssue?: string): string {
   const subject = n.storyId ? `story ${n.storyId}` : `step "${n.step}"`;
-  const done = n.storyId ? `mvpb done ${n.storyId}` : n.step === "wave-review" ? `mvpb done wave-review --wave ${n.wave}` : `mvpb done ${n.step}`;
+  const done = `mvpb ${doneArgs(n).join(" ")}`;
   const lines = [
     "You are running unattended inside MVP Builder's autopilot. Nobody can answer questions: make sensible assumptions and write them into the artifact you produce (for the product spec, its assumptions list). Never ask the user anything.",
     `The workspace is the current folder. The CLI says the next step is ${subject}, role ${n.role}${n.wave !== undefined ? `, wave ${n.wave}` : ""}.`,
     `Read ${rolesDir}/roles/${n.role}.md and follow it with the common rules. Do ONLY this step. ${n.outputs?.length ? `Write exactly these output files: ${n.outputs.join(", ")}.` : ""} Then run \`${done}\` (run \`mvpb next --json\` first if you need the details). If it reports errors, fix them and run it again. Then stop.`,
     "Never push, merge or touch credentials; the CLI does all of that.",
   ];
+  if (previousIssue) lines.push(`A previous attempt at this step ended without it being marked done. When the CLI checked it, \`${done}\` reported:
+${previousIssue}
+The files from that attempt may already be there: fix exactly what it reports instead of starting over, then run \`${done}\`.`);
   if (n.role === "reviewer" && subagents) lines.push("Do not review in this session: delegate to the mvpb-reviewer subagent, then save its JSON where the CLI expects it.");
   if (n.step === "intake" && requirement) {
     lines.push(requirement.startsWith("@") ? `The requirement is in the file ${requirement.slice(1)}: read it and save it verbatim as requirement.md.` : `The requirement is: ${requirement}`);
@@ -147,6 +155,9 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
   let waits = 0;
   let lastKey = "";
   let sameCount = 0;
+  /** The step for which autopilot already ran `mvpb done` itself, and what that said when it failed. */
+  let autoDoneKey = "";
+  let doneIssue: string | undefined;
 
   const out = (r: Omit<AutopilotOutcome, "spentUsd"> & { reason?: string }): AutopilotOutcome => ({ ...r, spentUsd: spent }) as AutopilotOutcome;
   const stopped = (reason: string) => out({ status: "stopped", reason });
@@ -230,13 +241,27 @@ export async function runAutopilot(o: AutopilotOptions): Promise<AutopilotOutcom
     const key = `${n.step}|${n.storyId ?? ""}|${n.wave ?? ""}`;
     sameCount = key === lastKey ? sameCount + 1 : 1;
     lastKey = key;
+    if (key !== autoDoneKey) doneIssue = undefined;
+    // The agent ran on this step and the CLI has not moved on: it probably finished the files but never got to
+    // `mvpb done` (a denied command, a spent turn limit). Do that for it once, rather than redoing the whole step.
+    // Not for stories: a failed `mvpb done <story>` counts toward blocking the story, so the agent owns those.
+    if (sameCount > 1 && !n.storyId && autoDoneKey !== key) {
+      autoDoneKey = key;
+      const d = await o.mvpb(doneArgs(n));
+      if (d.code === 0) {
+        log(`The agent did not finish ${n.step}, but its files pass: ran \`mvpb ${doneArgs(n).join(" ")}\` for it.`);
+        continue;
+      }
+      doneIssue = d.text.trim().split(/\r?\n/).slice(-12).join("\n").slice(-1500);
+      log(`mvpb ${doneArgs(n).join(" ")} did not pass yet; the agent is given what it reported.`);
+    }
     if (sameCount > 5) return stopped(`The agent has run ${sameCount - 1} times on ${n.storyId ?? n.step} but the CLI has not moved on: ${n.description ?? ""}`);
 
     log(`Agent: ${n.storyId ?? n.step} (${n.role})`);
     let outage = 0;
     let failures = 0;
     for (;;) {
-      const r = await o.agent.run(agentPrompt(n, o.requirement, o.rolesDir, o.subagents), { cwd: o.root, maxTurns: o.maxTurns ?? 60 });
+      const r = await o.agent.run(agentPrompt(n, o.requirement, o.rolesDir, o.subagents, autoDoneKey === key ? doneIssue : undefined), { cwd: o.root, maxTurns: o.maxTurns ?? 60 });
       spent += r.costUsd ?? 0;
       if (o.maxBudgetUsd !== undefined && spent > o.maxBudgetUsd) {
         return stopped(`The budget of $${o.maxBudgetUsd} is used up ($${spent.toFixed(2)} spent). Raise it with --max-budget-usd and run mvpb run again.`);

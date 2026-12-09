@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Autopilot: when the agent finishes a step's files but never gets to `mvpb done` (a denied command, a spent turn limit), autopilot now runs `mvpb done` itself once instead of redoing the whole step. If it reports problems, they go into the agent's next prompt so it fixes exactly those. Stories are left to the agent, because failed checks count toward blocking a story.
 - Fix (Windows): autopilot steps never finished because Claude Code runs shell commands through its PowerShell tool there, and only `Bash(...)` commands were allowed, so `mvpb done` was refused and the same step was retried over and over. Every allowed command now has a PowerShell twin, and the denied list (git push, publish, recursive delete and so on) covers PowerShell too.
 - Autopilot now finds the agent's program when it is not on PATH (for example in the VS Code chat): Claude Code from the session itself or its editor extension, Codex and Gemini CLI from their editor extension or a global npm install. It reads the same sign-in as the chat. Set `MVPB_CLAUDE_PATH`, `MVPB_CODEX_PATH` or `MVPB_GEMINI_PATH` to point at a specific program.
 - Removed the unused built-in app templates (Node/Express, Django, static site). Since 2026-12-01 the CLI has not generated apps from them: the agent scaffolds the project in the first story. The published package gets smaller. The "generated app" security headers entry below applied to those templates only.

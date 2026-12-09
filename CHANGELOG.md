@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## 1.0.0
+- Fix: the same test-tool output folders no longer block starting or finishing a story ("has uncommitted changes. Commit or discard them").
 - Fix: folders that test tools write (`test-results`, `playwright-report`, `coverage`) and a project forgot to ignore no longer stop a run as "uncommitted changes that belong to no story".
 - Fix: a freshly created board could fail `verify` with "board item not found" because GitHub's issue list lags behind issues created a moment ago (seen in a live run). A missing item is now looked up again a few times before it counts as missing. The repeated "is deprecated" lines GitHub's API adds to responses are no longer printed on every call.
 - Autopilot asks for every permission once, at the start: before the first agent step `mvpb run` checks git and the GitHub sign-in (starting the one-time device-code sign-in right there if needed) and the agent sign-in, and refuses to start if one is missing, so a run no longer stops halfway for a login. After that you only approve the plan and the design. `--skip-preflight` turns the check off.

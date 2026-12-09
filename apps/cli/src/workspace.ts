@@ -28,7 +28,7 @@ async function raw(git: GitRunner, cwd: string, args: string[]): Promise<string>
 }
 
 /** Folders test and build tools write that no one commits (a project that forgot to ignore them is not a manual change). */
-const TOOL_OUTPUT = ["test-results", "playwright-report", "coverage", ".nyc_output", "blob-report"].map((d) => `:(exclude,glob)**/${d}/**`);
+export const TOOL_OUTPUT = ["test-results", "playwright-report", "coverage", ".nyc_output", "blob-report"].map((d) => `:(exclude,glob)**/${d}/**`);
 
 const excludeSpec = (state: State, dir: string): string[] => {
   const spec = String(state.setup["openspecDir"] ?? "");

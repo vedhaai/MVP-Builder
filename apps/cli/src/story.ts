@@ -17,6 +17,7 @@ import {
 } from "@mvpb/verify";
 import { authEnvForRemote, pushBranch, type GitRunner } from "./push.js";
 import { hasCiWorkflow, requiredCheckContext, type CiMode } from "./scaffold.js";
+import { TOOL_OUTPUT } from "./workspace.js";
 
 export interface StoryDeps {
   root: string;
@@ -65,7 +66,7 @@ async function must(d: StoryDeps, cwd: string, args: string[], env?: NodeJS.Proc
 async function dirtyFiles(d: StoryDeps, r: RepoInfo): Promise<string> {
   const spec = String(d.engine.state.setup["openspecDir"] ?? "");
   const exclude = spec.startsWith(`${r.dir}/`) ? [`:(exclude)${spec.slice(r.dir.length + 1)}`] : [];
-  return (await must(d, r.abs, ["status", "--porcelain", "--", ".", ...exclude])).trim();
+  return (await must(d, r.abs, ["status", "--porcelain", "--", ".", ...exclude, ...TOOL_OUTPUT])).trim();
 }
 
 async function authFor(d: StoryDeps, cwd: string): Promise<NodeJS.ProcessEnv> {

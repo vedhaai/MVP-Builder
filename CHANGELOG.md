@@ -2,6 +2,9 @@
 
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
+## Unreleased
+- `mvpb push` now looks through everything it would send (every commit, so a key added and removed in the same push is still caught) for secrets, and refuses before any network call: provider keys (GitHub, Anthropic, OpenAI, Google, AWS, npm, GitLab, Stripe, Slack), private keys, a password in a URL to a real host, and files such as `.env`, `*.pem` and `credentials.json`. It names the file, line and kind and never prints the value. Test databases on localhost and `.env.example` are fine; a known fake can carry `mvpb:allow-secret` on its line.
+
 ## 1.0.0
 - Autopilot: the agent is told to fix what `mvpb done` reports and commit before running it again, so a failing story is not blocked by five identical retries.
 - The CI report given to the agent starts at the failing step's last error and leaves out package-manager chatter and the runner's clean-up lines.

@@ -1,4 +1,5 @@
 import { resolve } from "node:path";
+import { describeFindings, scanOutgoing } from "./secretScan.js";
 import {
   assertCredentialFreeRemote,
   basicAuthHeader,
@@ -47,6 +48,8 @@ export async function pushBranch(opts: {
   allowDefaultBranch?: boolean;
   /** After a rebase of the story branch (never the default branch). */
   forceWithLease?: boolean;
+  /** Set false only in tests: the scan for secrets is the safety net that keeps a key from reaching the remote. */
+  scanSecrets?: boolean;
 }): Promise<{ ok: boolean; output: string }> {
   const git = opts.git ?? runGit;
   const cwd = resolve(opts.repoDir);
@@ -65,6 +68,11 @@ export async function pushBranch(opts: {
   if (remote.code !== 0) throw new Error("No 'origin' remote. Setup creates it; run /mvpb:continue.");
   const url = remote.stdout.trim();
   assertCredentialFreeRemote(url);
+
+  if (opts.scanSecrets !== false) {
+    const found = await scanOutgoing(git, cwd, branch);
+    if (found.length > 0) return { ok: false, output: describeFindings(found) };
+  }
 
   const { env, token } = await authEnvForRemote(url, opts.store);
 

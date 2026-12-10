@@ -18,6 +18,23 @@ const PATTERNS: RegExp[] = [
   /(\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:)[^\s@/]+(?=@)/gi, // user:password@ in a URL
 ];
 
+/** What each pattern above finds, in the same order: for messages that name the kind of secret and never the value. */
+const LABELS = [
+  "GitHub token", "GitHub token", "authorization header", "authorization header", "access token", "Anthropic API key", "OpenAI API key", "Google API key",
+  "AWS access key", "npm token", "GitLab token", "Stripe key", "Slack token", "JWT", "private key", "password or key in a connection string", "password in a URL",
+];
+
+/** The kinds of secret in this text (empty when none). Never returns the secret itself. */
+export function secretKinds(text: string): string[] {
+  const found = new Set<string>();
+  PATTERNS.forEach((re, i) => {
+    re.lastIndex = 0;
+    if (re.test(text)) found.add(LABELS[i] ?? "secret");
+    re.lastIndex = 0;
+  });
+  return [...found];
+}
+
 /** Remove anything token-shaped, plus any exact secret values, from text the agent can see. */
 export function redact(text: string, secrets: string[] = []): string {
   let out = text;

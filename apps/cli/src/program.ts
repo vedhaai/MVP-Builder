@@ -23,6 +23,7 @@ import { registerHandoverCommands } from "./commands/handover.js";
 import { registerDesignCommands } from "./commands/design.js";
 import { registerBuildCommands } from "./commands/build.js";
 import { registerMaintenanceCommands } from "./commands/maintenance.js";
+import { registerAuditCommands } from "./commands/audit.js";
 
 /**
  * The version comes from package.json, so it can never drift from what was published. The source folder,
@@ -192,6 +193,7 @@ export function buildProgram(raw: CliContext = { root: process.cwd(), out: conso
   registerDesignCommands(cmdEnv);
   registerBuildCommands(cmdEnv);
   registerMaintenanceCommands(cmdEnv);
+  registerAuditCommands(cmdEnv);
 
 
 

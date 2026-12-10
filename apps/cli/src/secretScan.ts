@@ -9,7 +9,7 @@ export interface SecretFinding {
 }
 
 /** Files that hold secrets by their nature. Examples and templates are fine. */
-const SECRET_FILES = [/(^|\/)\.env(\.(?!example|sample|template|dist)[\w.-]+)?$/i, /\.(pem|key|pfx|p12|jks|keystore)$/i, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)$/i, /(^|\/)(credentials|service-account[\w-]*)\.json$/i, /(^|\/)\.(npmrc|pypirc|netrc)$/i];
+export const SECRET_FILES = [/(^|\/)\.env(\.(?!example|sample|template|dist)[\w.-]+)?$/i, /\.(pem|key|pfx|p12|jks|keystore)$/i, /(^|\/)id_(rsa|dsa|ecdsa|ed25519)$/i, /(^|\/)(credentials|service-account[\w-]*)\.json$/i, /(^|\/)\.(npmrc|pypirc|netrc)$/i];
 
 /**
  * What may stop a push. The redaction patterns are broad on purpose (hiding too much is harmless); blocking
@@ -37,11 +37,11 @@ export const ALLOW_MARKER = "mvpb:allow-secret";
  * Look through everything a push would send (every commit, not just the final state: a key added and removed
  * in the same push is still in the history the remote receives) for secrets. Returns what and where, never the value.
  */
-export async function scanOutgoing(git: GitRunner, cwd: string, branch: string): Promise<SecretFinding[]> {
+export async function scanOutgoing(git: GitRunner, cwd: string, branch: string, opts: { all?: boolean } = {}): Promise<SecretFinding[]> {
   // a git that cannot answer (or a runner that throws on a non-zero exit) means "nothing to scan": the push itself will say what is wrong
   const has = async (ref: string) => (await git(["rev-parse", "--verify", "--quiet", ref], { cwd }).catch(() => ({ code: 1 }))).code === 0;
   const base = (await has(`refs/remotes/origin/${branch}`)) ? `origin/${branch}` : (await has("refs/remotes/origin/HEAD")) ? "origin/HEAD" : (await has("refs/remotes/origin/main")) ? "origin/main" : undefined;
-  const range = base ? [`${base}..HEAD`] : ["HEAD"];
+  const range = base && !opts.all ? [`${base}..HEAD`] : ["HEAD"];
   const r = await git(["log", "-p", "-U0", "--no-color", "--no-ext-diff", "--diff-filter=AM", "--format=", ...range], { cwd }).catch(() => undefined);
   if (!r || r.code !== 0) return []; // cannot read the history here: the push itself will say what is wrong
   const found: SecretFinding[] = [];

@@ -72,6 +72,7 @@ test("the autopilot prompt points at the agent's own role files and skips the su
   expect(p).not.toContain("subagent");
   expect(agentPrompt(n, undefined)).toContain("mvpb-reviewer");
   expect(p).toContain("git -C <repo-folder>"); // no `cd` + git: Claude Code refuses that combination unattended
+  expect(p).toContain("Never run it twice without a new commit"); // blind retries only burn the story's attempts
 });
 
 test("headless runners: args, env scrubbing, API key required, error classification", () => {

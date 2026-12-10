@@ -130,6 +130,8 @@ export function agentPrompt(n: Next, requirement: string | undefined, rolesDir =
     `The workspace is the current folder. The CLI says the next step is ${subject}, role ${n.role}${n.wave !== undefined ? `, wave ${n.wave}` : ""}.`,
     `Read ${rolesDir}/roles/${n.role}.md and follow it with the common rules. Do ONLY this step. ${n.outputs?.length ? `Write exactly these output files: ${n.outputs.join(", ")}.` : ""} Then run \`${done}\` (run \`mvpb next --json\` first if you need the details). If it reports errors, fix them and run it again. Then stop.`,
     "Never push, merge or touch credentials; the CLI does all of that.",
+    // each failed `mvpb done` on a story counts toward blocking it: five blind retries block the story without a fix
+    "If `mvpb done` reports a failure, read what it reports, change the code or test to fix exactly that, commit, and only then run `mvpb done` again. Never run it twice without a new commit in between.",
     // Claude Code refuses, with no way to allow it, a command that changes folder and runs git in one go, and anything it cannot split into allowed pieces
     "Shell rules here: run ONE simple command per call. Never chain commands (no `;`, `&&`, `|` pipelines, no `cd` followed by git). The repositories are subfolders of the workspace: run `git -C <repo-folder> ...` and `npm --prefix <repo-folder> ...` from the workspace instead of changing into them, and pass file paths relative to the workspace.",
   ];

@@ -175,9 +175,14 @@ export function registerBuildCommands({ program, ctx, svc, eng, tryBoardSync }: 
           out: ctx.out,
           // the same sign-in as `mvpb login github`, run here so it is asked once, at the start
           signIn: async () => {
-            const r2 = await run(["login", "github"]);
-            ctx.out(r2.text);
-            return r2.code === 0;
+            // straight to the output (not collected): the device code must be visible while it waits for you
+            try {
+              await buildProgram(ctx).parseAsync(["login", "github"], { from: "user" });
+              return true;
+            } catch (e) {
+              ctx.out((e as Error).message);
+              return false;
+            }
           },
         });
         if (problems.length) {

@@ -466,9 +466,12 @@ export class GitHubProvider implements Provider {
           .split(/\r?\n/)
           .map((l) => l.replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?/, "").replace(/\x1b\[[0-9;]*m/g, ""))
           .filter((l) => l.trim() && !/^##\[(group|endgroup)\]/.test(l));
-        const hits = lines.map((l, i) => (/(error|failed|✘|×|expected|received|timeout|ELIFECYCLE|exit code)/i.test(l) ? i : -1)).filter((i) => i >= 0);
-        const from = hits.length ? Math.max(0, hits[0]! - 3) : Math.max(0, lines.length - 40);
-        parts.push(lines.slice(from, from + 60).join("\n"));
+        // the failure is at the end of the failing step: drop package-manager chatter and keep the last lines around the last error
+        const end = lines.findIndex((l) => /^Post job cleanup/.test(l));
+        const quiet = (end > 0 ? lines.slice(0, end) : lines).filter((l) => !/^(Get|Hit|Ign|Fetched|Selecting|Preparing|Unpacking|Setting up):?\s?\d*/.test(l));
+        const errs = quiet.map((l, i) => (/(error|failed|✘|×|expected|received|timeout|ELIFECYCLE|exit code|E:)/i.test(l) ? i : -1)).filter((i) => i >= 0);
+        const last = errs.length ? errs[errs.length - 1]! : quiet.length - 1;
+        parts.push(quiet.slice(Math.max(0, last - 30), last + 10).join("\n"));
       } catch {
         parts.push("(the log could not be read)");
       }

@@ -451,6 +451,31 @@ export class GitHubProvider implements Provider {
     return out;
   }
 
+  async failureDetails(repo: RepoRef, sha: string): Promise<string> {
+    const runs = await this.call(() => this.octokit.paginate(this.octokit.rest.checks.listForRef, { ...gh(repo), ref: sha, per_page: 100 }));
+    const failed = runs.filter((r) => r.status === "completed" && ["failure", "timed_out", "cancelled", "action_required"].includes(String(r.conclusion)));
+    const parts: string[] = [];
+    for (const r of failed.slice(0, 3)) {
+      parts.push(`Failed check: ${r.name} (${r.conclusion})`);
+      if (r.output?.title || r.output?.summary) parts.push([r.output.title, r.output.summary].filter(Boolean).join(": ").slice(0, 400));
+      try {
+        // an Actions job's check run id is the job id; its log is plain text behind a redirect
+        const res = await this.octokit.request("GET /repos/{owner}/{repo}/actions/jobs/{job_id}/logs", { ...gh(repo), job_id: r.id });
+        const text = typeof res.data === "string" ? res.data : Buffer.from(res.data as ArrayBuffer).toString("utf8");
+        const lines = text
+          .split(/\r?\n/)
+          .map((l) => l.replace(/^\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?/, "").replace(/\x1b\[[0-9;]*m/g, ""))
+          .filter((l) => l.trim() && !/^##\[(group|endgroup)\]/.test(l));
+        const hits = lines.map((l, i) => (/(error|failed|✘|×|expected|received|timeout|ELIFECYCLE|exit code)/i.test(l) ? i : -1)).filter((i) => i >= 0);
+        const from = hits.length ? Math.max(0, hits[0]! - 3) : Math.max(0, lines.length - 40);
+        parts.push(lines.slice(from, from + 60).join("\n"));
+      } catch {
+        parts.push("(the log could not be read)");
+      }
+    }
+    return parts.join("\n").slice(0, 3500);
+  }
+
   private toPr(d: { number: number; html_url: string; state: string; merged?: boolean; merged_at?: string | null; head: { ref: string; sha: string }; base: { ref: string } }): PullRequest {
     const merged = d.merged === true || !!d.merged_at;
     return {

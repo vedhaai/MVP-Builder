@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## 1.0.0
+- Fix: when the required CI check fails, the CLI now fetches why (failed check, and the relevant end of its log, with secrets removed) and gives it to the agent. Before, the agent was told to "read the failure there" without being able to open GitHub, so it retried blind until the story blocked.
 - The GitHub device code (and its link) is shown at once while the start-of-run check waits for you to sign in.
 - The start-of-run check now also treats "GitHub rejected the token" as signed out, and starts the sign-in then, instead of carrying on and failing at the first board or CI call.
 - Autopilot now waits out a Claude subscription limit ("You've hit your 5-hour limit · resets 7:10pm (Asia/Kolkata)", weekly limits, dates, time zones) and resumes by itself. Before, this message was not recognized and the run stopped.

@@ -140,6 +140,19 @@ describe("finishing a story", () => {
     expect(story("S-001").externalId).toBe(String(number));
   });
 
+  test("red CI brings the failure's own text to the agent, which cannot open the provider", async () => {
+    doWork();
+    await w.run("done", "S-001");
+    const pr = await openPr();
+    await w.provider.postStatus(ref, pr.headSha, "failure", "checks");
+    (w.provider as { failureDetails?: (r: unknown, sha: string) => Promise<string> }).failureDetails = async () => "Failed check: checks (failure)\nError: expected 3 menu items but found 2 gho_abcdefghijklmnopqrstuvwxyz0123456789";
+    process.exitCode = undefined;
+    await w.run("done", "S-001");
+    expect(w.last()).toContain("What CI reported:");
+    expect(w.last()).toContain("expected 3 menu items but found 2");
+    expect(w.last()).not.toContain("gho_abcdefghijklmnopqrstuvwxyz"); // and never a token
+  });
+
   test("red CI fails an attempt, reopens the story on the same branch and PR, and a fix gets it through", async () => {
     doWork();
     await w.run("done", "S-001");

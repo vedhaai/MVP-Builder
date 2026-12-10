@@ -163,7 +163,18 @@ async function mergePhase(d: StoryDeps, story: Story, repos: RepoInfo[], repoSta
     const ctx = requiredCheckContext(ciMode);
     const got = (await d.provider.getStatuses({ owner: r.owner, name: r.name }, pr.headSha))[ctx.toLowerCase()];
     if (got === "failure" || got === "error") {
-      return { passed: false, detail: `The required check "${ctx}" failed on ${pr.url}. Read the failure there, fix it on branch ${pr.headBranch}, then mvpb done ${story.id} again.`, updates };
+      // the agent cannot open GitHub: bring the failure to it
+      let why = "";
+      try {
+        why = (await d.provider.failureDetails?.({ owner: r.owner, name: r.name }, pr.headSha)) ?? "";
+      } catch {
+        why = "";
+      }
+      return {
+        passed: false,
+        detail: `The required check "${ctx}" failed on ${pr.url}. ${why ? `What CI reported:\n${redact(why)}\n` : "Open the PR to read the failure. "}Fix it on branch ${pr.headBranch}, then mvpb done ${story.id} again.`,
+        updates,
+      };
     }
     if (got !== "success") pending.push(`${ctx} on ${pr.url}`);
   }

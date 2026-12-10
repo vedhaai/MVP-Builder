@@ -75,6 +75,11 @@ export interface CiStatus {
   ): Promise<void>;
   /** Latest state per context for a commit. */
   getStatuses(repo: RepoRef, sha: string): Promise<Record<string, CheckState>>;
+  /**
+   * Why the checks on this commit failed, as short text (failed job, step and the end of its log), so an
+   * agent that cannot reach the provider can fix it. Optional: a provider without it gives no details.
+   */
+  failureDetails?(repo: RepoRef, sha: string): Promise<string>;
 }
 
 export interface PullRequest {

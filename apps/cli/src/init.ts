@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname, join, resolve } from "node:path";
 import { MVPB_DIR, newState, saveState, stateExists } from "@mvpb/core";
 import { agentSpec, type AgentId } from "./agents.js";
+import { CURSOR_READ_DENY, READ_DENY, SHELL_READ_DENY } from "./secretFiles.js";
 import { claudeOllamaEnv, continueOllamaModel, type LocalModel } from "./ollama.js";
 
 export interface InitResult {
@@ -28,7 +29,7 @@ const RUN = [MVPB, ...GIT, ...TOOLS];
 const BLOCKED = ["mvpb destroy", "git push", "git reset --hard", "rm -rf"];
 
 export const CLAUDE_ALLOW = RUN.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]);
-export const CLAUDE_DENY = BLOCKED.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]);
+export const CLAUDE_DENY = [...BLOCKED.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]), ...READ_DENY, ...SHELL_READ_DENY];
 
 type Json = Record<string, unknown>;
 const union = (a: unknown, b: string[]): string[] => [...new Set([...(Array.isArray(a) ? (a as string[]) : []), ...b])];
@@ -71,7 +72,7 @@ const PERMISSION_FILES: Partial<Record<AgentId, { path: string; merge(s: Json): 
         permissions: {
           ...obj(s["permissions"]),
           allow: union(obj(s["permissions"])["allow"], ["Read(**)", "Write(**)", ...RUN.map((c) => `Shell(${c})`)]),
-          deny: union(obj(s["permissions"])["deny"], BLOCKED.map((c) => `Shell(${c})`)),
+          deny: union(obj(s["permissions"])["deny"], [...BLOCKED.map((c) => `Shell(${c})`), ...CURSOR_READ_DENY]),
         },
       }),
     },

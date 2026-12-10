@@ -209,3 +209,14 @@ describe("the subscription's own limit message", () => {
     expect(classifyError("You've hit your weekly limit", "", now).kind).toBe("spend_cap"); // no time: retried every 30 minutes in login mode
   });
 });
+
+describe("the agent cannot read the owner's secrets", () => {
+  test("env files, keys and credentials are denied to the Read tool and to the shell's printers, examples are not", () => {
+    for (const r of ["Read(**/.env)", "Read(**/.env.production)", "Read(**/*.pem)", "Read(~/.ssh/**)", "Bash(cat *.env)", "PowerShell(Get-Content *.pem)"]) expect(DENIED_TOOLS).toContain(r);
+    expect(DENIED_TOOLS).not.toContain("Read(**/.env.example)");
+  });
+  test("it all still fits on one Windows command line", () => {
+    const args = claudeArgs("x".repeat(2000), 60);
+    expect(args.join(" ").length).toBeLessThan(24_000); // the limit is about 32,000
+  });
+});

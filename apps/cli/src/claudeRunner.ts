@@ -8,6 +8,7 @@ import type { AgentError, AgentResult, AgentRunner } from "./autopilot.js";
 import { claudeOllamaEnv, type LocalModel } from "./ollama.js";
 import { CLAUDE_SPEC, findAgentBinary, notFoundHint } from "./agentBinary.js";
 import { launch, resolveLaunch } from "./spawnSafe.js";
+import { READ_DENY, SHELL_READ_DENY } from "./secretFiles.js";
 
 /**
  * On Windows Claude Code runs shell commands with its PowerShell tool, not Bash, and unattended ("dontAsk")
@@ -61,6 +62,8 @@ const DENIED = [
 // PowerShell's own spellings of a recursive delete are denied as well as the Bash one
 const DENIED_POWERSHELL_ONLY = ["Remove-Item -Recurse", "rm -r", "ri -r", "del -Recurse", "rd /s", "rmdir /s"];
 export const DENIED_TOOLS = [
+  ...READ_DENY,
+  ...SHELL_READ_DENY,
   ...DENIED.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]),
   ...[...DENIED, ...DENIED_POWERSHELL_ONLY].flatMap((c) => [`PowerShell(${c})`, `PowerShell(${c} *)`]),
 ];

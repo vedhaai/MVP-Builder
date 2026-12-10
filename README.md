@@ -269,9 +269,9 @@ It rides out API outages and rate limits, waits for CI, and waits out a usage li
 
 ## What is and is not verified
 
-- **Verified:** `mvpb init` writes the files for every agent. CrewAI's runner was run end to end against a local Ollama model on a small task (it created a file and ran `mvpb`).
-- **Not verified:** the file locations for Codex, Gemini CLI, Cursor, GitHub Copilot and Continue come from each tool's documentation and have not been checked against a live run of each. If an agent does not show the start command, check that agent's documentation for where it reads commands, and tell us.
-- **Not verified:** a complete build with CrewAI, and complete real builds on any stack. The repository's end-to-end tests are simulated (a fake GitHub, and a stand-in for the agent that writes a React with Node/Express app).
+- **Verified live (Windows):** a complete autopilot build with Claude Code and its own sign-in (`--login`): intake to handover with a real GitHub repo, board, pull requests and CI, a React single-page site, two approvals. `mvpb init` writes the files for every agent. CrewAI's runner was run end to end against a local Ollama model on a small task.
+- **Not verified live:** autopilot with Codex or Gemini CLI (finding their program and using their sign-in is covered by tests only), complete builds on other stacks (Python, Java, .NET, mobile, a backend with a database), and macOS or Linux. The file locations for Codex, Gemini CLI, Cursor, GitHub Copilot and Continue come from each tool's documentation. If something does not work there, tell us: that is how it gets fixed.
+- **Simulated:** the repository's end-to-end tests use a fake GitHub and a stand-in agent that writes a React with Node/Express app.
 
 ## Commands
 

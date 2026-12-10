@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { baseDir, parseSpec, renderTraceabilityMd, type Engine, type ProductSpec, type TraceRow } from "@mvpb/core";
+import { baseDir, fullProfile, ownerTasks, parseSpec, renderTraceabilityMd, type Engine, type ProductSpec, type TraceRow } from "@mvpb/core";
 import { genericFinishMessage, genericRunGuide, type Layout, type RepoCommands, type Tech } from "@mvpb/templates";
 import { parseMvpbConfig } from "@mvpb/verify";
 import type { FinalReport } from "./finaltest.js";
@@ -132,6 +132,8 @@ export function buildHandover(root: string, engine: Engine): HandoverFiles {
   lines.push("## Stories", "", "| Story | Wave | Points | Status | Pull requests |", "|---|---|---|---|---|");
   for (const s of stories) lines.push(`| ${s.id}: ${s.title} | ${s.wave} | ${s.points} | ${s.status === "descoped" ? "descoped by user" : s.status} | ${prLinks(s) || "none"} |`);
   lines.push("", "## Decisions and exceptions", "", ...(decisions.length ? decisions : ["None: nothing was overridden, descoped or left unprotected."]), "");
+  const profile = fullProfile({ scale: String(state.setup["scale"] ?? ""), tenancy: String(state.setup["tenancy"] ?? ""), compliance: String(state.setup["compliance"] ?? ""), cloud: String(state.setup["cloud"] ?? "") });
+  lines.push("## Things only you can do", "", "The build wrote and tested the code. These need a person; none of them can be done by a tool:", "", ...ownerTasks(profile, { staticSite: String(state.setup["backend"]) === "none" }).map((t) => `- ${t}`), "");
   lines.push("## Preview deploy", "");
   if (!preview) lines.push("Not set up. It is optional: `mvpb preview setup` creates an Azure preview (about $18 to $30 per month while it exists).");
   else if (preview.lastDeploy?.status === "succeeded") lines.push(`Live at ${preview.lastDeploy.url ?? "(see the Azure portal)"}. Remove it with \`mvpb preview destroy\`.`);

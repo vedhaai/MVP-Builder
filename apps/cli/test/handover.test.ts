@@ -116,6 +116,9 @@ describe("the handover report says what was measured", () => {
 
     for (const needle of [
       "# Team Task Tracker: handover",
+      "## Things only you can do",
+      "Have a lawyer read any legal text",
+      "Test a restore from backup once",
       "4 stories merged (16 points)",
       "Repository: https://fake.test/alice/team-task-tracker (folder `team-task-tracker`)",
       "Board: https://fake.test/alice/projects/1",

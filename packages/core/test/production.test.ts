@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { detectProduction, fullProfile, missingProductionFiles, nextSetup, profileRules, type SetupAnswers } from "../src/index.js";
+import { detectProduction, fullProfile, missingProductionFiles, nextSetup, ownerTasks, profileRules, type SetupAnswers } from "../src/index.js";
 
 const base: SetupAnswers = {
   platform: "github", name: "x", owner: "alice", repoMode: "create-new", layout: "monorepo",
@@ -100,5 +100,24 @@ describe("plain words are enough to switch the right rules on", () => {
     const p = { scale: "small", tenancy: "single", compliance: "dpdp,ccpa,lgpd,coppa", cloud: "azure" };
     const text = profileRules(p).join("\n");
     for (const w of ["DPDP Act", "CCPA/CPRA", "LGPD", "Children's data"]) expect(text).toContain(w);
+  });
+});
+
+describe("what only the owner can do", () => {
+  const base = { scale: "small", tenancy: "single", compliance: "none", cloud: "azure" };
+  test("always: a lawyer reads the legal text, placeholders replaced, a domain", () => {
+    const t = ownerTasks(base, { staticSite: true }).join("\n");
+    expect(t).toContain("lawyer");
+    expect(t).toContain("placeholder");
+    expect(t).toContain("domain");
+    expect(t).not.toContain("backup"); // a static site has nothing to restore
+  });
+  test("an app with a server adds the account, restore test, alerts and email", () => {
+    const t = ownerTasks(base).join("\n");
+    for (const w of ["azure account", "restore from backup", "alerts", "SPF, DKIM and DMARC"]) expect(t).toContain(w);
+  });
+  test("each compliance rule adds the human step it cannot automate", () => {
+    const t = ownerTasks({ ...base, compliance: "gdpr,pci,hipaa,dpdp" }).join("\n");
+    for (const w of ["data processing agreement", "72 hours", "SAQ A", "business associate agreement", "grievance|answers privacy complaints"]) expect(new RegExp(w).test(t)).toBe(true);
   });
 });

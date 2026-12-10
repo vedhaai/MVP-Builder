@@ -154,6 +154,36 @@ export function profileRules(p: ProdProfile, opts: { staticSite?: boolean } = {}
   return out;
 }
 
+/**
+ * What no tool can do for the owner. Listed in the handover so nobody assumes the build covered it: an agent can
+ * write a privacy policy template, but only a person signs a data agreement, registers a business or has a lawyer
+ * read the text. Pure and plain: no legal words without saying what to do.
+ */
+export function ownerTasks(p: ProdProfile, opts: { staticSite?: boolean } = {}): string[] {
+  const out: string[] = [];
+  out.push("Have a lawyer read any legal text in the product (privacy policy, terms, cookie notice). It was written by an AI as a template, not as legal advice, and it can only describe what the app does, not what your business has agreed to.");
+  out.push("Replace every placeholder (names, addresses, phone numbers, prices, photos, \"coming soon\" text) with the real thing. Search the product for them before you launch.");
+  out.push("Buy your domain, point it at the site, and check the address opens over https with no warnings.");
+  if (!opts.staticSite) {
+    out.push(`Own the ${p.cloud} account the app runs on: create it under your name or company, set the deploy settings listed in docs/runbook.md, and set a spending alert so a mistake cannot become a surprise bill.`);
+    out.push("Test a restore from backup once, by hand, and write down the date. A backup nobody has restored is a guess.");
+    out.push("Decide who gets the alerts when the app breaks (an email address or a phone), and check they arrive.");
+    out.push("If the app sends email, set SPF, DKIM and DMARC for your sending domain so the mail is not treated as spam.");
+  }
+  for (const c of parseCompliance(p.compliance).values) {
+    if (c === "gdpr") out.push("GDPR: sign a data processing agreement with each company that handles your users' data (the list is in docs/compliance.md), give people a contact for data requests, and know who you tell, and within 72 hours, if personal data leaks.");
+    else if (c === "hipaa") out.push("HIPAA: sign a business associate agreement with your cloud and every vendor that touches health data, do and write down a risk assessment, and train anyone with access. The build cannot make an app HIPAA compliant by itself.");
+    else if (c === "soc2") out.push("SOC 2: choose an auditor, write the policies the audit asks for and collect the evidence over time. The build supplies the controls, not the audit.");
+    else if (c === "pci") out.push("PCI DSS: open a live account with your payment provider, finish the provider's self-assessment questionnaire (usually SAQ A) every year, and switch from test keys to live keys only after a real test payment works.");
+    else if (c === "dpdp") out.push("DPDP (India): name a person who answers privacy complaints and publish how to reach them, and check with a lawyer whether your business must register or appoint further officers.");
+    else if (c === "ccpa") out.push("CCPA/CPRA (California): check with a lawyer whether your business meets the thresholds, and if it does, publish the required privacy notice and a way to opt out of sale or sharing.");
+    else if (c === "lgpd") out.push("LGPD (Brazil): name a person responsible for data questions and publish how to reach them, and have a lawyer confirm the legal basis you rely on for each use of personal data.");
+    else if (c === "coppa") out.push("Children's data: have a lawyer confirm which age limits and consent rules apply where your users live, and decide how a parent proves who they are. Do not launch to children before that.");
+    else out.push(`Compliance ${c}: ask someone qualified what it requires of your business beyond the code, and write it down in docs/compliance.md.`);
+  }
+  return out;
+}
+
 /** Markdown the agents read: the profile and its mandatory items. Written next to the spec at setup. */
 export function profileMarkdown(p: ProdProfile, opts: { staticSite?: boolean } = {}): string {
   return [

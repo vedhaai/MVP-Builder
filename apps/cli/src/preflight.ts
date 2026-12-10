@@ -44,7 +44,7 @@ export async function preflight(d: PreflightDeps): Promise<string[]> {
       d.out(`  GitHub: signed in as ${u.login}`);
     } catch (e) {
       const msg = (e as Error).message;
-      if (/401|403|bad credentials|unauthor|expired|revoked/i.test(msg)) token = undefined;
+      if (/401|403|bad credentials|unauthor|expired|revoked|rejected the token|mvpb login github/i.test(msg)) token = undefined;
       else {
         valid = true; // cannot tell (network?): do not force a new sign-in over a hiccup
         d.out(`  GitHub: could not check the saved sign-in (${msg.split("\n")[0]}); continuing`);

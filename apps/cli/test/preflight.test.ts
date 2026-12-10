@@ -39,7 +39,7 @@ describe("preflight: ask for everything once, at the start", () => {
   test("a revoked token asks for a new sign-in; a network hiccup does not", async () => {
     let asked = 0;
     const store = memStore("old");
-    const revoked = base({ store, providerFor: providerFor("401 Bad credentials"), signIn: async () => { asked++; await store.set("github", "new"); return true; } });
+    const revoked = base({ store, providerFor: providerFor("GitHub rejected the token. Run mvpb login github."), signIn: async () => { asked++; await store.set("github", "new"); return true; } });
     expect(await preflight(revoked.d)).toEqual([]);
     expect(asked).toBe(1);
     asked = 0;

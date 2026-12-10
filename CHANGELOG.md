@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## 1.0.0
+- The start-of-run check now also treats "GitHub rejected the token" as signed out, and starts the sign-in then, instead of carrying on and failing at the first board or CI call.
 - Autopilot now waits out a Claude subscription limit ("You've hit your 5-hour limit · resets 7:10pm (Asia/Kolkata)", weekly limits, dates, time zones) and resumes by itself. Before, this message was not recognized and the run stopped.
 - Autopilot: the agent is told to run one simple command per call and to use `git -C <repo>` instead of `cd` then git, because Claude Code refuses a folder change combined with git when nobody can approve it. This was the cause of stories that never finished in live runs.
 - Autopilot: the agent may now run the everyday commands of a PowerShell session (moving around, reading and writing files, waiting, starting a dev server, asking localhost whether it is up); deleting and the wider network stay refused. When a step cannot finish because Claude Code refused a command, the stop message now names the command.

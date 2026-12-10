@@ -179,6 +179,37 @@ export function classifyClaudeOutput(stdout: string, stderr: string, exitCode: n
  * Understands: "limit reached|1760000000" (epoch seconds), "regain access on 2026-12-01 at 00:00 UTC"
  * or any ISO timestamp, "resets in 2h 14m" / "try again in 45 minutes", and "resets at 3pm" (local time).
  */
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/** The part of an instant as seen in a time zone (the machine's own when none is given or the name is unknown). */
+function zoneParts(t: number, zone?: string): { y: number; m: number; d: number; h: number; mi: number } {
+  let f: Intl.DateTimeFormat;
+  try {
+    f = new Intl.DateTimeFormat("en-US", { ...(zone ? { timeZone: zone } : {}), hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+  } catch {
+    f = new Intl.DateTimeFormat("en-US", { hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+  }
+  const g = Object.fromEntries(f.formatToParts(new Date(t)).map((p) => [p.type, Number(p.value)]));
+  return { y: g["year"]!, m: g["month"]!, d: g["day"]!, h: g["hour"]!, mi: g["minute"]! };
+}
+
+/** The next instant at which the wall clock in `zone` reads h:mi (on the given day when a month and day are named). */
+function wallClockToEpoch(now: number, h: number, mi: number, zone?: string, month?: string, day?: number): number {
+  const at = (y: number, m: number, d: number): number => {
+    const guess = Date.UTC(y, m - 1, d, h, mi);
+    const seen = zoneParts(guess, zone); // what the zone reads at that instant: the difference is its offset
+    return guess - (Date.UTC(seen.y, seen.m - 1, seen.d, seen.h, seen.mi) - guess);
+  };
+  const today = zoneParts(now, zone);
+  const mIdx = month ? MONTHS.indexOf(month.slice(0, 3).toLowerCase()) : -1;
+  if (mIdx >= 0 && day) {
+    const t = at(today.y, mIdx + 1, day);
+    return t > now ? t : at(today.y + 1, mIdx + 1, day);
+  }
+  const t = at(today.y, today.m, today.d);
+  return t > now ? t : at(today.y, today.m, today.d + 1);
+}
+
 export function parseResetTime(message: string, now: number): number | undefined {
   const future = (t: number) => (Number.isFinite(t) && t > now ? t : undefined);
   const epoch = /limit reached\s*\|\s*(\d{10,13})\b/i.exec(message);
@@ -191,14 +222,12 @@ export function parseResetTime(message: string, now: number): number | undefined
   }
   const dur = /(?:reset|resets|retry|try again|available|regain access)[^.\d]{0,30}\bin\s+(?:(\d+)\s*h(?:ours?|rs?)?)?[\s,and]*(?:(\d+)\s*m(?:in(?:ute)?s?)?)?/i.exec(message);
   if (dur && (dur[1] || dur[2])) return future(now + (Number(dur[1] ?? 0) * 60 + Number(dur[2] ?? 0)) * 60_000);
-  const at = /(?:reset|resets|available)[^.\d]{0,20}\bat\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i.exec(message);
+  // "resets 7:10pm (Asia/Kolkata)", "resets at 3pm", "resets Dec 12, 3am (UTC)"
+  const at = /(?:reset|resets|available)[^.\d]{0,20}?(?:(?:on\s+)?([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+)?(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b(?:\s*\(([^)]+)\))?/i.exec(message);
   if (at) {
-    let h = Number(at[1]) % 12;
-    if (at[3]!.toLowerCase() === "pm") h += 12;
-    const d = new Date(now);
-    d.setHours(h, Number(at[2] ?? 0), 0, 0);
-    if (d.getTime() <= now) d.setDate(d.getDate() + 1);
-    return d.getTime();
+    let h = Number(at[3]) % 12;
+    if (at[5]!.toLowerCase() === "pm") h += 12;
+    return future(wallClockToEpoch(now, h, Number(at[4] ?? 0), at[6]?.trim(), at[1], at[2] ? Number(at[2]) : undefined));
   }
   return undefined;
 }
@@ -208,7 +237,7 @@ export function classifyError(message: string, subtype = "", now: number = Date.
   if (/invalid x-api-key|authentication|unauthorized|\b401\b|api key/.test(m) && !/rate/.test(m)) return { kind: "auth", message };
   const resetAt = parseResetTime(message, now);
   if (resetAt !== undefined && /limit|quota|credit|usage|regain access/.test(m) && !/retry-after/.test(m)) return { kind: "usage_limit", resetAt, message };
-  if (/spend limit|usage limit|credit balance|billing|quota|budget/.test(m) && !/retry-after/.test(m)) return { kind: "spend_cap", message };
+  if (/spend limit|usage limit|credit balance|billing|quota|budget|hit your .{0,30}limit|\d+-hour limit|weekly limit|session limit|limit reached/.test(m) && !/retry-after/.test(m)) return { kind: "spend_cap", message };
   if (/\b429\b|rate.?limit|too many requests/.test(m)) {
     const after = /retry-after[^0-9]{0,6}(\d+)/.exec(m) ?? /retry (?:in|after) (\d+) ?s/.exec(m);
     // a 429 that names no wait is a limit we cannot wait out reliably: treat it as the spend cap

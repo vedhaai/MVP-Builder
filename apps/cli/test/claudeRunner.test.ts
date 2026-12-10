@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { findClaudeBinary, ClaudeHeadless, agentEnv, claudeArgs, ALLOWED_TOOLS, DENIED_TOOLS, classifyClaudeOutput, parseResetTime } from "../src/claudeRunner.js";
+import { findClaudeBinary, ClaudeHeadless, agentEnv, claudeArgs, ALLOWED_TOOLS, DENIED_TOOLS, classifyClaudeOutput, parseResetTime, classifyError } from "../src/claudeRunner.js";
 
 const result = (o: Record<string, unknown>) => JSON.stringify({ type: "result", ...o });
 
@@ -187,5 +187,25 @@ describe("what the agent may run, and saying what it was refused", () => {
     const r = classifyClaudeOutput(out, "", 0);
     expect(r.text).toContain("I could not finish.");
     expect(r.text).toContain("PowerShell: Stop-Process -Name node");
+  });
+});
+
+describe("the subscription's own limit message", () => {
+  // 2026-12-10 12:00 UTC = 17:30 in Asia/Kolkata
+  const now = Date.UTC(2026, 11, 10, 12, 0);
+  const msg = "You've hit your 5-hour limit · resets 7:10pm (Asia/Kolkata)";
+  test("reads the reset time in the zone it names", () => {
+    expect(parseResetTime(msg, now)).toBe(Date.UTC(2026, 11, 10, 13, 40)); // 19:10 IST = 13:40 UTC
+  });
+  test("a time already passed today means tomorrow", () => {
+    expect(parseResetTime("You've hit your 5-hour limit · resets 5:00pm (Asia/Kolkata)", now)).toBe(Date.UTC(2026, 11, 11, 11, 30));
+  });
+  test("a weekly limit with a date", () => {
+    expect(parseResetTime("You've hit your weekly limit · resets Dec 12, 3am (UTC)", now)).toBe(Date.UTC(2026, 11, 12, 3, 0));
+  });
+  test("it is a usage limit to wait out, not a failure", () => {
+    const e = classifyError(msg, "", now);
+    expect(e).toMatchObject({ kind: "usage_limit", resetAt: Date.UTC(2026, 11, 10, 13, 40) });
+    expect(classifyError("You've hit your weekly limit", "", now).kind).toBe("spend_cap"); // no time: retried every 30 minutes in login mode
   });
 });

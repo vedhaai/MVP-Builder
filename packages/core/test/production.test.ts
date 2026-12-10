@@ -72,3 +72,33 @@ describe("pre-handover file check", () => {
     expect(missingProductionFiles(io(files), repos, fullProfile({}), { staticSite: true })).toEqual([]);
   });
 });
+
+describe("plain words are enough to switch the right rules on", () => {
+  test("payments, EU and India users, patients, children", () => {
+    expect(detectProduction("A shop where people pay by credit card").compliance).toBe("pci");
+    expect(detectProduction("We will take payments with Stripe").compliance).toBe("pci");
+    expect(detectProduction("Customers in the EU can book online").compliance).toBe("gdpr");
+    expect(detectProduction("Our users in India sign up with a phone number").compliance).toBe("dpdp");
+    expect(detectProduction("A patient portal for a clinic").compliance).toBe("hipaa");
+    expect(detectProduction("An app for children's accounts").compliance).toBe("coppa");
+    expect(detectProduction("California residents can opt out").compliance).toBe("ccpa");
+  });
+  test("several at once, in a stable order", () => {
+    expect(detectProduction("Card payments from EU customers and users in India").compliance).toBe("gdpr,pci,dpdp");
+  });
+  test("the interviewer's risk answers are read, and 'no' or silence adds nothing", () => {
+    const md = "Sell cakes\n\n## Risk answers\n- Card payments: yes\n- Users in the EU: yes\n- Children's data: yes\n";
+    expect(detectProduction(md).compliance).toBe("gdpr,pci,coppa");
+    expect(detectProduction("Sell cakes\n\n## Risk answers\n").compliance).toBeUndefined();
+  });
+  test("words that only look alike do not count", () => {
+    expect(detectProduction("A bakery site with kids' birthday cakes and a menu").compliance).toBeUndefined();
+    expect(detectProduction("Order by phone, pay at the counter").compliance).toBeUndefined();
+    expect(detectProduction("A static brochure for a bakery").compliance).toBeUndefined();
+  });
+  test("each rule is written for the build", () => {
+    const p = { scale: "small", tenancy: "single", compliance: "dpdp,ccpa,lgpd,coppa", cloud: "azure" };
+    const text = profileRules(p).join("\n");
+    for (const w of ["DPDP Act", "CCPA/CPRA", "LGPD", "Children's data"]) expect(text).toContain(w);
+  });
+});

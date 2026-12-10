@@ -3,6 +3,7 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Risk questions in plain words: the interviewer now asks six yes/no questions (card payments, users in the EU or UK, in India, children's data, health data, AI on user data) and saves the answers under "Risk answers" in `requirement.md`. Setup reads them, and plain wording in the requirement ("take payments with Stripe", "customers in the EU", "patient portal"), to switch the right compliance rules on without asking. New rules: DPDP (India), CCPA/CPRA (California), LGPD (Brazil) and children's data, alongside GDPR, HIPAA, SOC 2 and PCI. Static sites are still not asked.
 - `mvpb push` now looks through everything it would send (every commit, so a key added and removed in the same push is still caught) for secrets, and refuses before any network call: provider keys (GitHub, Anthropic, OpenAI, Google, AWS, npm, GitLab, Stripe, Slack), private keys, a password in a URL to a real host, and files such as `.env`, `*.pem` and `credentials.json`. It names the file, line and kind and never prints the value. Test databases on localhost and `.env.example` are fine; a known fake can carry `mvpb:allow-secret` on its line.
 
 ## 1.0.0

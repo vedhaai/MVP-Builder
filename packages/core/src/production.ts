@@ -28,6 +28,10 @@ export const COMPLIANCES: readonly ProdOption[] = [
   { value: "hipaa", label: "HIPAA (US health data)" },
   { value: "soc2", label: "SOC 2 (customer security audits)" },
   { value: "pci", label: "PCI DSS (card payments)" },
+  { value: "dpdp", label: "DPDP Act (personal data of people in India)" },
+  { value: "ccpa", label: "CCPA/CPRA (California residents)" },
+  { value: "lgpd", label: "LGPD (personal data of people in Brazil)" },
+  { value: "coppa", label: "Children's data (under 13, or under 18 where local law says so)" },
 ];
 export const CLOUDS: readonly ProdOption[] = [
   { value: "azure", label: "Microsoft Azure" },
@@ -57,11 +61,17 @@ export function detectProduction(requirement: string): Partial<ProdProfile> {
   const t = requirement.toLowerCase();
   const out: Partial<ProdProfile> = {};
   if (/\bmulti[- ]?tenan(t|cy)\b/.test(t)) out.tenancy = "multi";
+  // Plain words count too ("card payments", "users in the EU"), so nobody needs to know the rule's name. They are
+  // kept narrow: a wrong guess adds work, and silently skips the question.
   const comp = [
-    /\bgdpr\b/.test(t) && "gdpr",
-    /\bhipaa\b/.test(t) && "hipaa",
+    /\b(gdpr|european union)\b|\beu\b|\b(users|customers|clients|residents|citizens|visitors) (in|from) (the )?(eu|europe|european union|uk)\b|\b(eu|european|uk) (users|customers|clients|residents|citizens|market)\b|^\s*[-*]?\s*users in the eu:\s*yes\b/m.test(t) && "gdpr",
+    /\b(hipaa|protected health information|medical records?|health records?|patient (records?|data|portal|information))\b|^\s*[-*]?\s*health data:\s*yes\b/m.test(t) && "hipaa",
     /\bsoc ?2\b/.test(t) && "soc2",
-    /\bpci([- ]?dss)?\b/.test(t) && "pci",
+    /\bpci([- ]?dss)?\b|\b(stripe|razorpay|paypal|braintree|adyen)\b|\b(credit|debit|bank) cards?\b|\b(card|online) payments?\b|\b(take|taking|accept|accepting|process|processing) payments?\b|\bcheckout\b|^\s*[-*]?\s*card payments:\s*yes\b/m.test(t) && "pci",
+    /\b(dpdp|digital personal data protection)\b|\b(india|indian) (users|customers|clients|residents|market)\b|\b(users|customers|clients|residents) in india\b|^\s*[-*]?\s*users in india:\s*yes\b/m.test(t) && "dpdp",
+    /\b(ccpa|cpra)\b|\b(california|californian) (users|customers|clients|residents)\b|\b(users|customers|residents) in california\b/.test(t) && "ccpa",
+    /\blgpd\b|\b(brazil|brazilian) (users|customers|clients|residents|market)\b|\b(users|customers|residents) in brazil\b/.test(t) && "lgpd",
+    /\bcoppa\b|\bchildren'?s? (data|accounts?|app|users)\b|\b(kids|children)'? (app|accounts?|users)\b|\busers? (under|below) 1[368]\b|\bunder[- ]1[368] users\b|\bminors\b|^\s*[-*]?\s*children'?s? data:\s*yes\b/m.test(t) && "coppa",
   ].filter(Boolean) as string[];
   if (comp.length > 0) out.compliance = comp.join(",");
   if (/\bazure\b/.test(t)) out.cloud = "azure";
@@ -135,6 +145,10 @@ export function profileRules(p: ProdProfile, opts: { staticSite?: boolean } = {}
     else if (c === "hipaa") out.push("HIPAA: encryption at rest and in transit for all health data, an audit entry for every read or write of it, minimum-necessary access by role, no health data in logs or error reports, a cloud region and plan that sign a BAA (docs/compliance.md).");
     else if (c === "soc2") out.push("SOC 2: audit logs that cannot be edited, access through roles with a documented review, all changes through reviewed pull requests, a tested backup restore, an incident process in docs/runbook.md (docs/compliance.md).");
     else if (c === "pci") out.push("PCI DSS: never store, log or touch card numbers; use the payment provider's hosted fields or checkout so the app stays in the lightest scope (SAQ A); webhooks verified by signature (docs/compliance.md).");
+    else if (c === "dpdp") out.push("DPDP Act (India): a plain-language notice before collecting personal data saying what it is for, consent that can be withdrawn as easily as it was given, data export, correction and erasure on request, a named grievance contact, breach notification steps, no more data than the purpose needs (docs/compliance.md).");
+    else if (c === "ccpa") out.push("CCPA/CPRA (California): a privacy notice at the point of collection, access and deletion requests, a clear 'Do Not Sell or Share My Personal Information' choice if any data is shared for advertising, no discrimination for using these rights (docs/compliance.md).");
+    else if (c === "lgpd") out.push("LGPD (Brazil): a stated legal basis for each use of personal data, data export, correction and erasure on request, a named contact for data questions, breach notification steps (docs/compliance.md).");
+    else if (c === "coppa") out.push("Children's data: an age check before any account is made, verifiable parent consent where the user is under 13, no behavioural advertising or third-party trackers for children, collect only what the feature needs, and a way for a parent to see and delete the child's data (docs/compliance.md).");
     else out.push(`Compliance ${c}: read its current official requirements, list how each applies in docs/compliance.md, and build the controls it needs.`);
   }
   return out;

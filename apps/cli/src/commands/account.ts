@@ -2,11 +2,12 @@ import { resolve } from "node:path";
 import { initWorkspace } from "../init.js";
 import { INIT_TARGETS, agentSpec } from "../agents.js";
 import { connectOllama, type LocalModel } from "../ollama.js";
+import { validateAdopt } from "../adopt.js";
 import { describeScan, scanWorkspace } from "../scan.js";
 import { pushBranch } from "../push.js";
 import type { CommandEnv } from "./env.js";
 
-export function registerAccountCommands({ program, ctx, svc }: CommandEnv): void {
+export function registerAccountCommands({ program, ctx, svc, eng }: CommandEnv): void {
   program
     .command("init [dir]")
     .description("Create the workspace (empty folder) and write the commands for your coding agent")
@@ -44,6 +45,24 @@ export function registerAccountCommands({ program, ctx, svc }: CommandEnv): void
     .action((o: { json?: boolean }) => {
       const r = scanWorkspace(ctx.root);
       ctx.out(o.json ? JSON.stringify(r, null, 2) : describeScan(r));
+    });
+
+  program
+    .command("adopt [folders...]")
+    .description("Record the folders that hold the existing code to continue (before setup); setup imports them into the repos")
+    .option("--clear", "forget the recorded folders")
+    .action((folders: string[], o: { clear?: boolean }) => {
+      const engine = eng();
+      if (typeof engine.state.setup["openspecDir"] === "string") throw new Error("Setup is already applied; the existing code can no longer be added.");
+      if (o.clear) {
+        engine.updateSetup({ adopt: undefined });
+        ctx.out("No existing code will be imported.");
+        return;
+      }
+      if (!folders.length) throw new Error("Name the folders with the existing code, for example: mvpb adopt . (the workspace folder itself) or mvpb adopt web api");
+      const adopt = validateAdopt(ctx.root, folders);
+      engine.updateSetup({ adopt });
+      ctx.out(`Existing code to continue: ${adopt.join(", ")}. Setup copies it into the repos (never .git, dependencies, build output or secret files).`);
     });
 
   program

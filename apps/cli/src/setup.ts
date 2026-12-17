@@ -37,6 +37,7 @@ import {
 } from "@mvpb/providers-core";
 import { authEnvForRemote, type GitRunner } from "./push.js";
 import { scaffoldRepos, type CiMode } from "./scaffold.js";
+import { importExisting } from "./adopt.js";
 
 export const SETUP_KEYS = ["platform", "name", "owner", "repoMode", "layout", "existingRepos", "frontend", "backend", "database", "orm", "ui", "styling", "state", "auth", "scale", "tenancy", "compliance", "cloud", "board"] as const;
 
@@ -99,6 +100,8 @@ export interface ApplyResult {
   protection: Partial<Record<RepoRole, ProtectResult>>;
   /** Extras that do not fit the chosen technology; the build goes on and the agent is told. */
   warnings: string[];
+  /** Files of the user's existing code copied into the repos (absent for a new project). */
+  imported?: number;
 }
 
 /** Create or verify repos, clone each into its own subfolder, create the board, move drafts. */
@@ -191,6 +194,16 @@ export async function applySetup(opts: {
   mkdirSync(target, { recursive: true });
   writeFileSync(join(target, "production-profile.md"), profileMarkdown(profile, { staticSite: tech.backend === "none" }));
   const productTitle = productNameFrom(root, DRAFT_DIR) === "my-mvp" ? name : productNameFrom(root, DRAFT_DIR);
+  // The user's existing code goes into the repos before the first commit, so the first commit carries it.
+  const adopt = Array.isArray(state.setup["adopt"]) ? (state.setup["adopt"] as unknown[]).filter((x): x is string => typeof x === "string") : [];
+  if (adopt.length) {
+    result.imported = importExisting({
+      root,
+      adopt,
+      roles,
+      repoDirs: Object.fromEntries(Object.entries(result.repos).map(([role, r]) => [role, r.dir])) as Partial<Record<RepoRole, string>>,
+    });
+  }
   // Scaffold the template into each repo, push main, protect it. Drafts are already in openspec/.
   const ciMode: CiMode = state.setup["ciMode"] === "mvpb-checks" ? "mvpb-checks" : "actions";
   result.protection = await scaffoldRepos({

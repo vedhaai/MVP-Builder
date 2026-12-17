@@ -106,6 +106,7 @@ export function registerSetupCommands({ program, ctx, svc, eng }: CommandEnv): v
         ...unprotected,
         ...r.warnings.map((x) => `WARNING: ${x}. Check this choice; the agent will be told.`),
         ...(r.board ? [`board: ${r.board.url}`] : []),
+        ...(r.imported ? [`existing code: ${r.imported} files imported into the repos`] : []),
         `openspec: ./${r.openspecDir}`,
         done.ok ? `Setup complete. Next: ${done.next}. Run /mvpb:continue.` : `Setup not complete: ${done.reason}`,
       ];

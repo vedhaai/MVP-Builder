@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { MVPB_DIR, newState, saveState, stateExists } from "@mvpb/core";
 import { agentSpec, type AgentId } from "./agents.js";
@@ -122,15 +122,8 @@ export function initWorkspace(dir: string, agent = "claude", local?: LocalModel)
   const root = resolve(dir);
   mkdirSync(root, { recursive: true });
 
+  // A folder with files in it is fine: `mvpb scan` (run first by /mvpb:start) tells the user what is there and asks what to do.
   const existing = stateExists(root);
-  if (!existing && readdirSync(root).length > 0) {
-    const hasRepo = readdirSync(root, { withFileTypes: true }).some((e) => e.isDirectory() && existsSync(join(root, e.name, ".git")));
-    throw new Error(
-      hasRepo
-        ? `${root} has repos but no .mvpb/ record. If this is an MVP Builder workspace, recover it with: mvpb verify --rebuild`
-        : `${root} is not empty. Open an empty folder: every repo is cloned into its own subfolder of the workspace.`,
-    );
-  }
   if (!existing) {
     mkdirSync(join(root, MVPB_DIR), { recursive: true });
     saveState(root, newState(`b-${randomBytes(4).toString("hex")}`));

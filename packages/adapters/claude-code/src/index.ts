@@ -45,14 +45,24 @@ function skill(name: string, description: string, body: string, argumentHint?: s
   return { path: `.claude/commands/mvpb/${name}.md`, content: fm + body.trim() + "\n" };
 }
 
+/** What /mvpb:start does before the build: review the folder, ask the user, then take the requirement. */
+export const startBody = (args: string): string => `The user typed: ${args}
+
+First, review the folder. Run \`mvpb scan --json\` and follow the case it reports. Ask the user in plain words, one question at a time, and wait for each answer:
+- kind "empty": a new project. If the user typed a requirement, use it. If not, ask what they want to build, then go on.
+- kind "code": existing code is here. Read enough of it (manifests, README, folder layout, recent git log) to give the user a short current state: what the project is, the stack, what looks done and what looks missing. Ask: "Do you want to continue this project?" If yes, ask what the next requirement is (use the typed text if there is one) and treat the existing code as context for it. If no, say that the existing code will stay untouched in its own folder, and ask for the new requirement.
+- "other" files listed (not code): for each one that looks unimportant or unrelated, ask whether you may remove it and start the project clean, or keep it and build alongside it. Never delete anything without a clear yes, name each file you would remove, never touch .git or anything that looks like a secret, and remove only the files the user agreed to.
+- kind "files" only: the same file question, then ask for the requirement if none was typed.
+Do not start the build until the folder question is settled and you have a requirement.
+
+If the requirement starts with @, it is a file path: read that file as the requirement.
+Then begin the build.`;
+
 const SKILLS: GeneratedFile[] = [
   skill(
     "start",
     "Start an MVP build from a prompt or a requirement document",
-    `The user's requirement: $ARGUMENTS
-
-If the requirement starts with @, it is a file path: read that file as the requirement.
-Begin the build now.
+    `${startBody("$ARGUMENTS")}
 
 ${LOOP}`,
     "<prompt or @file>",

@@ -7,7 +7,7 @@
  */
 import {
   CLI_STEP_INSTRUCTIONS, COMMON_RULES, DESIGN_CRAFT, DESIGN_INSPIRATION, ROLE_INSTRUCTIONS, ROLE_NAMES, UI_DESIGN_SKILLS, WORKSPACE_AGENTS_MD,
-  renderClaudeCode, type GeneratedFile,
+  renderClaudeCode, startBody, type GeneratedFile,
 } from "@mvpb/adapter-claude-code";
 import { CREW_DIR, CREW_REQUIREMENTS, CREW_SCRIPT } from "./crewai.js";
 
@@ -85,10 +85,7 @@ function commandSet(rolesDir: string, cmd: (n: string) => string, headless?: { i
       name: "start",
       description: "Start an MVP build from a prompt or a requirement document",
       hint: "<prompt or @file>",
-      body: (args: string) => `The user's requirement: ${args}
-
-If the requirement starts with @, it is a file path: read that file as the requirement.
-Begin the build now.
+      body: (args: string) => `${startBody(args)}
 
 ${loop(rolesDir, cmd)}`,
     },

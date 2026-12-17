@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, test } from "vitest";
@@ -84,12 +84,16 @@ test("no file contains a token or credential", async () => {
   expect(all).not.toMatch(/ghp_|gho_|Ov23li/);
 });
 
-test("refuses a non-empty folder, but regenerates inside an existing workspace", async () => {
-  writeFileSync(join(root, "stray.txt"), "x");
-  await expect(run("init")).rejects.toThrow(/not empty/);
-  rmSync(join(root, "stray.txt"));
-
+test("init accepts a non-empty folder and reports what is in it; re-init regenerates", async () => {
+  writeFileSync(join(root, "notes.txt"), "x");
+  writeFileSync(join(root, "app.ts"), "export {}");
   await run("init");
+  expect(loadState(root).step).toBe("intake");
+  expect(lines.join("\n")).toContain("Existing code found");
+  expect(lines.join("\n")).toContain("notes.txt");
+  rmSync(join(root, "notes.txt"));
+  rmSync(join(root, "app.ts"));
+
   const before = loadState(root).buildId;
   writeFileSync(join(root, "AGENTS.md"), "tampered");
   await run("init");
@@ -133,4 +137,30 @@ test("init lets every agent run the workflow without prompts, keeps existing set
   expect(read(".cursor/cli.json").permissions.allow).toContain("Write(**)");
   expect(read(".vscode/settings.json")["chat.tools.edits.autoApprove"]["**"]).toBe(true);
   expect(read(".vscode/settings.json")["chat.tools.terminal.autoApprove"]["git push"]).toBe(false);
+});
+
+test("scan classifies empty, code and other files; our own files are ignored", async () => {
+  await run("scan", "--json");
+  expect(JSON.parse(lines.at(-1)!).kind).toBe("empty");
+  await run("init");
+  await run("scan", "--json");
+  expect(JSON.parse(lines.at(-1)!).kind).toBe("empty");
+  writeFileSync(join(root, "photo.png"), "x");
+  await run("scan", "--json");
+  expect(JSON.parse(lines.at(-1)!).kind).toBe("files");
+  mkdirSync(join(root, "api"));
+  writeFileSync(join(root, "api", "package.json"), "{}");
+  await run("scan", "--json");
+  const r = JSON.parse(lines.at(-1)!);
+  expect(r.kind).toBe("code");
+  expect(r.projects[0].path).toBe("api");
+  expect(r.other[0].path).toBe("photo.png");
+});
+
+test("/mvpb:start reviews the folder before building", async () => {
+  await run("init");
+  const t = readFileSync(join(root, ".claude/commands/mvpb/start.md"), "utf8");
+  expect(t).toContain("mvpb scan --json");
+  expect(t).toContain("continue this project");
+  expect(t).toContain("Never delete anything without a clear yes");
 });

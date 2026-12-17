@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { initWorkspace } from "../init.js";
 import { INIT_TARGETS, agentSpec } from "../agents.js";
 import { connectOllama, type LocalModel } from "../ollama.js";
+import { describeScan, scanWorkspace } from "../scan.js";
 import { pushBranch } from "../push.js";
 import type { CommandEnv } from "./env.js";
 
@@ -21,6 +22,8 @@ export function registerAccountCommands({ program, ctx, svc }: CommandEnv): void
       }
       const r = initWorkspace(dir ?? ctx.root, o.agent, local);
       ctx.out((r.created ? "Workspace created" : "Command files regenerated") + ` in ${r.root} for ${agentSpec(r.agent).label}\n${r.openHint}`);
+      const scan = scanWorkspace(r.root);
+      if (r.created && scan.kind !== "empty") ctx.out(`${describeScan(scan)}\n${agentSpec(r.agent).command("start")} will review this with you before building.`);
       if (local) {
         ctx.out(
           o.agent === "all"
@@ -32,6 +35,15 @@ export function registerAccountCommands({ program, ctx, svc }: CommandEnv): void
             : `Start Codex with the local model: codex --oss --local-provider ollama -m ${local.model}`,
         );
       }
+    });
+
+  program
+    .command("scan")
+    .description("Review what is in the workspace folder: empty, existing code, or other files")
+    .option("--json", "machine-readable output")
+    .action((o: { json?: boolean }) => {
+      const r = scanWorkspace(ctx.root);
+      ctx.out(o.json ? JSON.stringify(r, null, 2) : describeScan(r));
     });
 
   program

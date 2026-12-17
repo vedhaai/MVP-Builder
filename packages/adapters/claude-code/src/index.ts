@@ -51,8 +51,10 @@ export const startBody = (args: string): string => `The user typed: ${args}
 First, review the folder. Run \`mvpb scan --json\` and follow the case it reports. Ask the user in plain words, one question at a time, and wait for each answer:
 - kind "empty": a new project. If the user typed a requirement, use it. If not, ask what they want to build, then go on.
 - kind "code": existing code is here. Read enough of it (manifests, README, folder layout, recent git log) to give the user a short current state: what the project is, the stack, what looks done and what looks missing. Ask: "Do you want to continue this project?" If yes, ask what the next requirement is (use the typed text if there is one) and treat the existing code as context for it. If no, say that the existing code will stay untouched in its own folder, and ask for the new requirement.
-- "other" files listed (not code): for each one that looks unimportant or unrelated, ask whether you may remove it and start the project clean, or keep it and build alongside it. Never delete anything without a clear yes, name each file you would remove, never touch .git or anything that looks like a secret, and remove only the files the user agreed to.
-- kind "files" only: the same file question, then ask for the requirement if none was typed.
+- "other" files listed (not code): read each one first (a document, notes, a spec, a design, data), tell the user in a line what it is, and ask what to do with it: (1) use it: it is the requirement or reference material for the project, (2) keep it untouched and build alongside, or (3) remove it and start clean. Only a clear answer counts.
+  - If the user says to use it, continue with it, or build from it: that file IS the requirement. Read it completely and carefully, do not summarize it away, and base the whole build on it (with anything else the user typed added to it). Quote what it asks for in requirement.md, say in requirement.md which file it came from, and do not ignore it or start a different project. Leave the file where it is.
+  - Never delete anything without a clear yes: name each file you would remove, never touch .git or anything that looks like a secret, and remove only the files the user agreed to.
+- kind "files" only: the same file question, then ask for the requirement only if the files do not give one.
 Do not start the build until the folder question is settled and you have a requirement.
 
 If the requirement starts with @, it is a file path: read that file as the requirement.

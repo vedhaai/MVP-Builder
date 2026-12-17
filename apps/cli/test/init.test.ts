@@ -163,4 +163,5 @@ test("/mvpb:start reviews the folder before building", async () => {
   expect(t).toContain("mvpb scan --json");
   expect(t).toContain("continue this project");
   expect(t).toContain("Never delete anything without a clear yes");
+  expect(t).toContain("that file IS the requirement");
 });

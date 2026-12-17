@@ -32,7 +32,29 @@ export function registerDesignCommands({ program, ctx, svc, eng, askOnTerminal }
       const engine = eng();
       const target = engine.approvalTarget();
       if (!target) {
-        ctx.out(`Nothing to approve right now (step: ${engine.state.step}).`);
+        // A design or plan that was approved and then edited: say so, and let the user accept the new version.
+        const stale = engine.staleApprovals();
+        if (stale.length === 0) {
+          ctx.out(`Nothing to approve right now: the build is at step "${engine.state.step}", not waiting for an approval. Run mvpb status to see what it is doing.`);
+          return;
+        }
+        for (const st of stale) {
+          const what = st.step === "approve" ? "plan" : "design";
+          ctx.out(`The ${what} was approved, but these files have changed since:\n${st.changed.map((f) => `  ${f}`).join("\n")}`);
+          const a = await (ctx.ask ?? askOnTerminal)(`\nType "approve" to accept the changed ${what}: `);
+          if (a === undefined) {
+            ctx.out("Approval needs an interactive terminal. Run `mvpb approve` yourself in a terminal.");
+            process.exitCode = 1;
+            return;
+          }
+          if (a.trim().toLowerCase() !== "approve") {
+            ctx.out("Not approved.");
+            process.exitCode = 1;
+            return;
+          }
+          engine.reapprove(st.step);
+          ctx.out(`The changed ${what} is approved. Run /mvpb:continue in your coding agent.`);
+        }
         return;
       }
       const base = baseDir(engine.state);

@@ -156,6 +156,29 @@ test("editing the plan after approval is caught by verify and blocks next", asyn
   expect(JSON.parse(last())).toMatchObject({ kind: "verify-failed" });
 });
 
+test("mvpb approve lets the user accept an approved file that was edited later", async () => {
+  await intakeAndPlan();
+  await runWith(async () => "approve", "approve");
+  process.exitCode = undefined;
+  await run("approve");
+  expect(last()).toContain("not waiting for an approval");
+
+  writeFileSync(join(root, DRAFT, "plan.json"), "{}");
+  process.exitCode = undefined;
+  await runWith(async () => "no", "approve");
+  expect(lines.join("\n")).toContain("have changed since");
+  expect(last()).toBe("Not approved.");
+  await run("verify");
+  expect(process.exitCode).toBe(1);
+
+  process.exitCode = undefined;
+  await runWith(async () => "approve", "approve");
+  expect(last()).toContain("changed plan is approved");
+  process.exitCode = undefined;
+  await run("verify");
+  expect(process.exitCode).toBeUndefined();
+});
+
 test("schema command prints JSON Schema for the agent", async () => {
   await run("schema", "product-spec");
   expect(JSON.parse(last()).properties).toHaveProperty("requirements");

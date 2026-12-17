@@ -483,6 +483,32 @@ export class Engine {
     this.save(state);
   }
 
+  /**
+   * Approvals whose files were edited after the user approved them (a design the agent changed later).
+   * `mvpb approve` shows these and lets the user accept the new version.
+   */
+  staleApprovals(): { step: StepName; files: string[]; changed: string[] }[] {
+    const state = this.state;
+    if (!this.ports.hashFiles) return [];
+    const out: { step: StepName; files: string[]; changed: string[] }[] = [];
+    for (const [step, rec] of Object.entries(state.approvals)) {
+      const files = this.approvalList(step as StepName, state).filter((f) => this.ports.fileExists(f));
+      if (files.length && this.ports.hashFiles(files, baseDir(state)) !== rec.hash) {
+        out.push({ step: step as StepName, files, changed: files });
+      }
+    }
+    return out;
+  }
+
+  /** The user accepts the files as they are now: record the new hash. The caller must have confirmed with a human. */
+  reapprove(step: StepName): void {
+    const state = structuredClone(this.state);
+    if (!state.approvals[step]) throw new Error(`${step} was never approved`);
+    const files = this.approvalList(step, state).filter((f) => this.ports.fileExists(f));
+    state.approvals[step] = { hash: this.ports.hashFiles?.(files, baseDir(state)) ?? "", at: new Date().toISOString() };
+    this.save(state);
+  }
+
   /** What the user is about to approve (file list for display). */
   approvalTarget(): { step: StepName; files: string[] } | undefined {
     const s = this.state;
@@ -542,7 +568,7 @@ export class Engine {
       for (const [step, rec] of Object.entries(state.approvals)) {
         const files = this.approvalList(step as StepName, state).filter((f) => this.ports.fileExists(f));
         if (files.length && this.ports.hashFiles(files, baseDir(state)) !== rec.hash) {
-          issues.push(`${step}: approved files changed after approval (${files.join(", ")})`);
+          issues.push(`${step}: approved files changed after approval (${files.join(", ")}). The user accepts the new version with: mvpb approve`);
         }
       }
     }

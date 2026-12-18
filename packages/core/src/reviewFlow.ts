@@ -3,7 +3,7 @@ import { MAX_REVIEW_ROUNDS, parseReview } from "./review.js";
 import { addStories } from "./replan.js";
 import { fixStoriesFromFindings } from "./stories.js";
 import type { State } from "./schemas.js";
-import type { DoneResult, NextResult, Ports } from "./engine.js";
+import type { DoneResult, NextResult, Ports } from "./engineTypes.js";
 import { blockedClosure } from "./storyGraph.js";
 
 /** What the review and final-testing steps need from the Engine: its ports and a way to persist state. */

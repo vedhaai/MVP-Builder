@@ -18,6 +18,7 @@ jobs:
       - run: pnpm lint
       - run: pnpm build
       - run: pnpm typecheck
+      - run: pnpm --filter @vedhaai/mvp-builder bundle && node apps/cli/bundle/index.js --version && node apps/cli/bundle/index.js --help   # smoke test: the shipped bundle starts
       - run: pnpm test:coverage   # same tests as `pnpm test`, plus per-package coverage thresholds
 
   # The CLI spawns processes, resolves .cmd shims and uses the OS keychain, which differ on Windows.

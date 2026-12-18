@@ -299,6 +299,53 @@ describe("OAuth device flow", () => {
   });
 });
 
+describe("failure details", () => {
+  const repo = { owner: "alice", name: "shop" };
+
+  test("reports each failed check with its output and the log lines around the last error, without noise", async () => {
+    const { api, provider } = world();
+    const sha = "abc";
+    const log = [
+      "2026-01-01T00:00:00.0000000Z ##[group]Run tests",
+      "2026-01-01T00:00:01.0000000Z Get:1 http://archive.ubuntu.com noise",
+      "2026-01-01T00:00:02.0000000Z \u001b[31mAssertionError: expected 1 to be 2\u001b[0m",
+      "2026-01-01T00:00:03.0000000Z ##[endgroup]",
+      "2026-01-01T00:00:04.0000000Z Post job cleanup.",
+      "2026-01-01T00:00:05.0000000Z cleanup chatter",
+    ].join("\n");
+    api.jobLogs.set(7, log);
+    api.addCheckRun(repo.owner, repo.name, sha, { id: 7, name: "checks", status: "completed", conclusion: "failure", output: { title: "Tests failed", summary: "1 failing" } });
+    api.addCheckRun(repo.owner, repo.name, sha, { id: 8, name: "lint", status: "completed", conclusion: "success" });
+    api.addCheckRun(repo.owner, repo.name, sha, { id: 9, name: "slow", status: "in_progress", conclusion: null });
+
+    const out = await provider.failureDetails(repo, sha);
+    expect(out).toContain("Failed check: checks (failure)");
+    expect(out).toContain("Tests failed: 1 failing");
+    expect(out).toContain("AssertionError: expected 1 to be 2");
+    expect(out).not.toMatch(/\u001b|##\[|noise|cleanup chatter|2026-01-01T/);
+    expect(out).not.toContain("lint");
+    expect(out).not.toContain("slow");
+  });
+
+  test("says so when a log cannot be read, keeps only the first three failures, and caps the length", async () => {
+    const { api, provider } = world();
+    for (let i = 1; i <= 4; i++) api.addCheckRun(repo.owner, repo.name, "s", { id: i, name: `job${i}`, status: "completed", conclusion: "timed_out" });
+    expect((await provider.failureDetails(repo, "s")).match(/Failed check:/g)).toHaveLength(3);
+    expect(await provider.failureDetails(repo, "s")).toContain("(the log could not be read)");
+
+    for (let i = 1; i <= 4; i++) api.jobLogs.set(i, `error ${"x".repeat(2000)}`);
+    expect((await provider.failureDetails(repo, "s")).length).toBeLessThanOrEqual(3500);
+    expect(await provider.failureDetails(repo, "none")).toBe("");
+  });
+
+  test("a log with no error line falls back to its tail", async () => {
+    const { api, provider } = world();
+    api.jobLogs.set(1, "one\ntwo\nthree");
+    api.addCheckRun(repo.owner, repo.name, "s", { id: 1, name: "j", status: "completed", conclusion: "cancelled" });
+    expect(await provider.failureDetails(repo, "s")).toContain("one\ntwo\nthree");
+  });
+});
+
 describe("remote parsing", () => {
   test("reads owner and repo from a credential-free GitHub URL, and nothing else", () => {
     expect(parseGitHubRemote("https://github.com/alice/shop.git")).toEqual({ owner: "alice", name: "shop" });

@@ -21,6 +21,14 @@ export interface FakeApiOptions {
   token?: string;
 }
 
+export interface FakeCheckRun {
+  id?: number;
+  name: string;
+  status: string;
+  conclusion: string | null;
+  output?: { title?: string; summary?: string };
+}
+
 const json = (status: number, body: unknown, headers: Record<string, string> = {}) =>
   new Response(status === 204 ? null : JSON.stringify(body), {
     status,
@@ -74,7 +82,9 @@ export class FakeGithubApi {
 
   private branches = new Map<string, string>();
   private prs = new Map<string, { number: number; state: string; merged: boolean; head: { ref: string; sha: string }; base: { ref: string } }[]>();
-  private checkRuns = new Map<string, { name: string; status: string; conclusion: string | null }[]>();
+  private checkRuns = new Map<string, FakeCheckRun[]>();
+  /** Test hook: plain-text Actions job logs by job (check run) id; a missing id answers 404. */
+  readonly jobLogs = new Map<number, string>();
 
   /** Test hook: a branch now exists on the remote; returns its head commit. */
   pushBranch(owner: string, name: string, branch: string): string {
@@ -84,7 +94,7 @@ export class FakeGithubApi {
   }
 
   /** Test hook: what GitHub Actions reports for a commit. */
-  addCheckRun(owner: string, name: string, sha: string, run: { name: string; status: string; conclusion: string | null }) {
+  addCheckRun(owner: string, name: string, sha: string, run: FakeCheckRun) {
     const k = `${owner}/${name}@${sha}`;
     this.checkRuns.set(k, [run, ...(this.checkRuns.get(k) ?? [])]);
   }
@@ -226,6 +236,11 @@ export class FakeGithubApi {
     if (method === "GET" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/commits\/([^/]+)\/check-runs$/))) {
       const runs = this.checkRuns.get(`${m[1]}/${m[2]}@${m[3]}`) ?? [];
       return json(200, { total_count: runs.length, check_runs: runs });
+    }
+    if (method === "GET" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/actions\/jobs\/(\d+)\/logs$/))) {
+      const log = this.jobLogs.get(Number(m[3]));
+      if (log === undefined) return json(404, { message: "Not Found" });
+      return new Response(log, { status: 200, headers: { "content-type": "text/plain" } });
     }
     if (method === "POST" && (m = path.match(/^\/repos\/([^/]+)\/([^/]+)\/pulls$/))) {
       const key = `${m[1]}/${m[2]}`;

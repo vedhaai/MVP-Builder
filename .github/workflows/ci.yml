@@ -21,9 +21,14 @@ jobs:
       - run: pnpm --filter @vedhaai/mvp-builder bundle && node apps/cli/bundle/index.js --version && node apps/cli/bundle/index.js --help   # smoke test: the shipped bundle starts
       - run: pnpm test:coverage   # same tests as `pnpm test`, plus per-package coverage thresholds
 
-  # The CLI spawns processes, resolves .cmd shims and uses the OS keychain, which differ on Windows.
-  windows:
-    runs-on: windows-latest
+  # The CLI spawns processes, resolves .cmd shims and uses the OS keychain, which differ on Windows and macOS.
+  os:
+    name: ${{ startsWith(matrix.os, 'windows') && 'windows' || 'macos' }}   # keeps the existing `windows` check name
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with: { persist-credentials: false }

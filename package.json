@@ -15,12 +15,12 @@
     "test:coverage": "turbo run test:coverage"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "@vitest/coverage-v8": "5.1.1",
-    "eslint": "^10.15.0",
-    "turbo": "^2.11.13",
-    "typescript": "^5.9.3",
-    "typescript-eslint": "^8.74.0",
-    "vitest": "^5.1.1"
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "^10.17.0",
+    "turbo": "^2.11.14",
+    "typescript": "^7.0.2",
+    "typescript-eslint": "^8.75.0",
+    "vitest": "^5.1.2"
   }
 }

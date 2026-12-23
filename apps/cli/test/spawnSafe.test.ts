@@ -51,12 +51,12 @@ test("on Windows a .cmd shim on PATH is found and flagged as batch; a .exe is no
 });
 
 test("the argument lists leave the prompt out on the stdin route and keep it otherwise", () => {
-  expect(claudeArgs(EVIL, 3)).toContain(EVIL);
-  expect(claudeArgs(EVIL, 3, undefined, true)).not.toContain(EVIL);
-  expect(claudeArgs(EVIL, 3, undefined, true).slice(0, 1)).toEqual(["-p"]);
+  expect(claudeArgs(EVIL, 3, "s.json")).toContain(EVIL);
+  expect(claudeArgs(EVIL, 3, "s.json", undefined, true)).not.toContain(EVIL);
+  expect(claudeArgs(EVIL, 3, "s.json", undefined, true).slice(0, 1)).toEqual(["-p"]);
   expect(codexArgs(EVIL).at(-1)).toBe(EVIL);
   expect(codexArgs(EVIL, undefined, true).at(-1)).toBe("-");
   expect(geminiArgs(EVIL)).toContain(EVIL);
   expect(geminiArgs(EVIL, true)).not.toContain(EVIL);
-  for (const a of [...claudeArgs("p", 3, "m:7b", true), ...codexArgs("p", "m:7b", true), ...geminiArgs("p", true)]) expect(() => quoteForCmd(a)).not.toThrow();
+  for (const a of [...claudeArgs("p", 3, "C:\\Temp\\settings.json", "m:7b", true), ...codexArgs("p", "m:7b", true), ...geminiArgs("p", true)]) expect(() => quoteForCmd(a)).not.toThrow();
 });

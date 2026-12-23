@@ -8,7 +8,7 @@ const SKIP = new Set([
   ".mvpb", ".claude", ".agents", ".gemini", ".cursor", ".continue", ".codex", ".crew", ".crewai", "AGENTS.md", "CLAUDE.md", "GEMINI.md",
   "mvpb-autopilot.log", "openspec", ".mvpb-results",
 ]);
-const SECRET = /^(\.env(\..+)?|.*\.(pem|key|p12|pfx)|id_rsa.*|credentials\.json)$/i;
+const SECRET = /^(\.env(rc)?(\..+)?|.*\.(pem|key|p12|pfx)|id_rsa.*|credentials\.json)$/i;
 const isSecret = (name: string): boolean => SECRET.test(name) && name !== ".env.example";
 
 /** Where in the workspace the user's existing code is, as folders relative to the workspace root ("." is the root itself). */

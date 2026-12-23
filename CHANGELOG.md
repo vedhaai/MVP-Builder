@@ -3,6 +3,25 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Fix (Windows): autopilot could not start when `claude` was installed through npm (`claude.cmd`): "The command line is too long". The permission rules are now passed to Claude Code in a temporary settings file.
+- Security: the check for secrets before a push now also reads renamed files and what was typed in while resolving a merge conflict, treats `.envrc` as a secret file (also in `mvpb adopt`), and refuses the push when it cannot read the history instead of letting it through. `mvpb audit` reports the history as not checked in that case.
+- Security: git hooks and the file-system monitor are off during the CLI's authenticated git calls, so a script in the project cannot read the GitHub token.
+- Fix: a check that runs past its time limit is now stopped together with everything it started. Before, a dev server or a test watcher could leave `mvpb done` waiting with no end.
+
+## 1.1.1
+- No user-visible changes: internal restructuring and more CI checks.
+
+## 1.1.0
+- Continue an existing project: when you choose to keep existing code, `/mvpb:start` runs the new `mvpb adopt`. Setup copies the code into the new repos before the first commit (without `.git`, dependencies, build output or secrets). The interviewer writes `baseline.md`, the first story records the baseline instead of scaffolding, and existing features get stories that cover them.
+
+## 1.0.3
+- Fix: `mvpb approve` can accept an approved file that was edited later. It lists the changed files and records your acceptance, instead of saying there is nothing to approve while `verify` keeps failing.
+- Fix: when you say to continue with a file that is not code, `start` uses it as the requirement.
+
+## 1.0.2
+- `mvpb init` accepts a folder that already has files. The new `mvpb scan` sorts it into empty, existing code or other files, and `/mvpb:start` reviews it with you first: it asks whether to continue existing code, and asks before removing any other file.
+
+## 1.0.1
 - New command `mvpb audit`: a plain-language check of the built project, measured by the CLI from the files and the git history, not reported by an agent. It looks for leaked secrets (also in history), `.env` handling, the repo basics (README, CI, runbook, Dependabot, SECURITY.md, CODEOWNERS, PR template) and, when the profile involves people's data, `docs/compliance.md`, a privacy policy and code for deleting an account and exporting data. It prints counts of needed and recommended items and a to-do list, never letter grades, and says it is not a certification. `--json` for scripts; exits 1 when a needed item is missing.
 - The handover report has a new section, "Things only you can do": a lawyer reads the legal text, placeholders are replaced, the domain and https, and for an app with a server the cloud account, a spending alert, a backup-restore test, alerts and email authentication, plus the human step each compliance rule cannot automate (data agreements, the 72-hour breach clock, the payment self-assessment, a named privacy contact).
 - The agent can no longer read the owner's secrets: `.env` files (not `.env.example`), key and certificate files, `credentials.json` and the usual home-folder secrets (`~/.ssh`, `~/.aws`, tokens) are denied to its Read tool, and the shell commands that print them are denied too. In the workspace settings for Claude Code and Cursor, and in autopilot runs. Checked against a real Claude Code run.

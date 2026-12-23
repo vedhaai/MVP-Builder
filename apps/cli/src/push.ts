@@ -70,7 +70,12 @@ export async function pushBranch(opts: {
   assertCredentialFreeRemote(url);
 
   if (opts.scanSecrets !== false) {
-    const found = await scanOutgoing(git, cwd, branch);
+    let found;
+    try {
+      found = await scanOutgoing(git, cwd, branch);
+    } catch (e) {
+      return { ok: false, output: `Not pushed: the check for secrets could not run (${e instanceof Error ? e.message : String(e)}).` };
+    }
     if (found.length > 0) return { ok: false, output: describeFindings(found) };
   }
 

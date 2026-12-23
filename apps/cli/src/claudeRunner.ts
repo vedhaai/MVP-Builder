@@ -8,6 +8,9 @@ import type { AgentError, AgentResult, AgentRunner } from "./autopilot.js";
 import { claudeOllamaEnv, type LocalModel } from "./ollama.js";
 import { CLAUDE_SPEC, findAgentBinary, notFoundHint } from "./agentBinary.js";
 import { launch, resolveLaunch } from "./spawnSafe.js";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { READ_DENY, SHELL_READ_DENY } from "./secretFiles.js";
 
 /**
@@ -130,7 +133,16 @@ export function agentEnv(env: NodeJS.ProcessEnv, opts: { claudeLogin?: boolean; 
   return out;
 }
 
-export function claudeArgs(prompt: string, maxTurns: number, model?: string, viaStdin = false): string[] {
+/**
+ * The permission rules as a settings file for `--settings`. They are not passed as --allowedTools and
+ * --disallowedTools: together they are longer than the 8,191 characters cmd.exe allows, so a `claude.cmd`
+ * shim on Windows could not be started at all.
+ */
+export function claudeSettings(): { permissions: { allow: string[]; deny: string[] } } {
+  return { permissions: { allow: ALLOWED_TOOLS, deny: DENIED_TOOLS } };
+}
+
+export function claudeArgs(prompt: string, maxTurns: number, settingsFile: string, model?: string, viaStdin = false): string[] {
   return [
     ...(model ? ["--model", model] : []),
     ...(viaStdin ? ["-p"] : ["-p", prompt]),
@@ -138,8 +150,7 @@ export function claudeArgs(prompt: string, maxTurns: number, model?: string, via
     "--max-turns", String(maxTurns),
     "--permission-mode", "dontAsk",
     "--permission-prompts", "none",
-    "--allowedTools", ...ALLOWED_TOOLS,
-    "--disallowedTools", ...DENIED_TOOLS,
+    "--settings", settingsFile,
   ];
 }
 
@@ -285,13 +296,22 @@ export class ClaudeHeadless implements AgentRunner {
       const command = this.command === "claude" ? findClaudeBinary(this.env) : this.command;
       const l = resolveLaunch(command, this.env);
       let child;
+      // outside the workspace, so the agent's file tools are not pointed at its own rules
+      let settingsDir: string | undefined;
+      const cleanUp = () => {
+        if (settingsDir) rmSync(settingsDir, { recursive: true, force: true });
+      };
       try {
-        child = launch(l, claudeArgs(prompt, opts.maxTurns, this.local?.model, l.batch), {
+        settingsDir = mkdtempSync(join(tmpdir(), "mvpb-agent-"));
+        const settingsFile = join(settingsDir, "settings.json");
+        writeFileSync(settingsFile, JSON.stringify(claudeSettings()));
+        child = launch(l, claudeArgs(prompt, opts.maxTurns, settingsFile, this.local?.model, l.batch), {
           cwd: opts.cwd,
           env: { ...agentEnv(this.env, { claudeLogin: this.claudeLogin && !this.local }), ...(this.local ? claudeOllamaEnv(this.local) : {}) },
           ...(l.batch ? { stdin: prompt } : {}),
         });
       } catch (e) {
+        cleanUp();
         const message = e instanceof Error ? e.message : String(e);
         resolve({ ok: false, text: message, error: { kind: "failed", message: `could not start ${command}: ${message}. ${CLAUDE_NOT_FOUND_HINT}` } });
         return;
@@ -300,8 +320,8 @@ export class ClaudeHeadless implements AgentRunner {
       let err = "";
       child.stdout.on("data", (d: Buffer) => (out += d.toString()));
       child.stderr.on("data", (d: Buffer) => (err += d.toString()));
-      child.on("error", (e) => resolve({ ok: false, text: e.message, error: { kind: "failed", message: `could not start ${command}: ${e.message}. ${CLAUDE_NOT_FOUND_HINT}` } }));
-      child.on("close", (code) => resolve(classifyClaudeOutput(out, err, code ?? 1)));
+      child.on("error", (e) => (cleanUp(), resolve({ ok: false, text: e.message, error: { kind: "failed", message: `could not start ${command}: ${e.message}. ${CLAUDE_NOT_FOUND_HINT}` } })));
+      child.on("close", (code) => (cleanUp(), resolve(classifyClaudeOutput(out, err, code ?? 1))));
     });
   }
 }

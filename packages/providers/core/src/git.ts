@@ -9,7 +9,9 @@ export function basicAuthHeader(username: string, token: string): string {
  * Environment for ONE git process that injects an auth header for one host.
  * - never a command-line argument (visible in the process list), never in a URL;
  * - credential helpers are reset and prompts are off, so nothing is written to
- *   .git/config or any helper's store.
+ *   .git/config or any helper's store;
+ * - hooks and the file-system monitor are off: they are programs named by the repository, which the agent
+ *   writes to, and they would inherit the header with the rest of the environment.
  */
 export function gitAuthEnv(opts: {
   /** e.g. https://github.com/ */
@@ -22,6 +24,8 @@ export function gitAuthEnv(opts: {
   const entries: [string, string][] = [
     [`http.${opts.baseUrl}.extraheader`, opts.header],
     ["credential.helper", ""],
+    ["core.hooksPath", "/dev/null"], // git on Windows understands this path too
+    ["core.fsmonitor", "false"],
   ];
   env["GIT_CONFIG_COUNT"] = String(entries.length);
   entries.forEach(([k, v], i) => {

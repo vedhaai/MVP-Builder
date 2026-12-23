@@ -52,6 +52,33 @@ describe("pre-push secret block", () => {
     commit({ "deploy.pem": "x\n", "credentials.json": "{}\n" });
     expect((await scan()).map((x) => x.file).sort()).toEqual(["credentials.json", "deploy.pem"]);
   });
+  test("a key added while a file is renamed is found, and so is a file renamed to .env", async () => {
+    const body = Array.from({ length: 30 }, (_, i) => `export const v${i} = ${i};`).join("\n") + "\n";
+    commit({ "a.ts": body, "settings.txt": "PORT=3000\n" }, "base");
+    g("update-ref", "refs/remotes/origin/feature", "HEAD");
+    g("mv", "a.ts", "b.ts");
+    g("mv", "settings.txt", ".envrc");
+    commit({ "b.ts": `${body}const k = "${STRIPE}";\n` }, "rename");
+    expect(await scan()).toEqual(expect.arrayContaining([{ file: "b.ts", line: 31, kind: "Stripe key" }, { file: ".envrc", kind: "a file that holds secrets" }]));
+  });
+  test("a key typed in while resolving a merge conflict is found", async () => {
+    commit({ "a.ts": "export const x = 1;\n" }, "base");
+    g("checkout", "-qb", "other");
+    commit({ "a.ts": "export const x = 2;\n" }, "theirs");
+    g("checkout", "-q", "feature");
+    commit({ "a.ts": "export const x = 3;\n" }, "ours");
+    expect(() => g("merge", "other")).toThrow();
+    commit({ "a.ts": `export const x = "${STRIPE}";\n` }, "merge");
+    expect((await scan()).map((x) => x.kind)).toEqual(["Stripe key"]);
+  });
+  test("when git cannot show the commits, the push is refused rather than let through", async () => {
+    commit({ "a.ts": "export const x = 1;\n" });
+    g("remote", "add", "origin", "https://example.invalid/x/y.git");
+    const broken: typeof runGit = async (args, o) => (args[0] === "log" ? { code: 128, stdout: "", stderr: "fatal: bad object" } : runGit(args, o));
+    const r = await pushBranch({ repoDir: dir, store: new MemoryTokenStore(), git: broken });
+    expect(r.ok).toBe(false);
+    expect(r.output).toContain("could not run");
+  });
   test("a marked fake is allowed", async () => {
     commit({ "t.ts": `const fake = "${STRIPE}"; // mvpb:allow-secret\n` });
     expect(await scan()).toEqual([]);

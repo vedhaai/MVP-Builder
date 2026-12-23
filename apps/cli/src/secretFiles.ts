@@ -11,7 +11,6 @@ const HOME_FILES = ["~/.ssh/**", "~/.aws/**", "~/.azure/**", "~/.gnupg/**", "~/.
 export const READ_DENY = [...ENV_FILES.map((f) => `Read(**/${f})`), ...KEY_GLOBS.map((f) => `Read(**/${f})`), ...HOME_FILES.map((f) => `Read(${f})`)];
 
 /** The shell's way round a Read rule: printing the file. Both shells' spellings. */
-// (few rules on purpose: they all travel on one command line, and Windows allows about 32,000 characters)
 const PRINTERS = ["cat", "head", "tail", "type", "Get-Content"];
 const PRINT_TARGETS = ["*.env", "*.env.*", "*.pem", "*.key", "*id_rsa*", "*credentials.json"];
 export const SHELL_READ_DENY = PRINTERS.flatMap((p) => PRINT_TARGETS.flatMap((t) => [`Bash(${p} ${t})`, `PowerShell(${p} ${t})`]));

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { findClaudeBinary, ClaudeHeadless, agentEnv, claudeArgs, ALLOWED_TOOLS, DENIED_TOOLS, classifyClaudeOutput, parseResetTime, classifyError } from "../src/claudeRunner.js";
+import { findClaudeBinary, ClaudeHeadless, agentEnv, claudeArgs, claudeSettings, ALLOWED_TOOLS, DENIED_TOOLS, classifyClaudeOutput, parseResetTime, classifyError } from "../src/claudeRunner.js";
 
 const result = (o: Record<string, unknown>) => JSON.stringify({ type: "result", ...o });
 
@@ -52,12 +52,13 @@ describe("claude headless runner", () => {
   });
 
   test("the agent runs read-only on credentials and with an allow-list, never skipping permissions", () => {
-    const args = claudeArgs("do it", 20);
+    const args = claudeArgs("do it", 20, "s.json");
     expect(args).toContain("dontAsk");
     expect(args.join(" ")).not.toContain("dangerously");
     expect(args).not.toContain("bypassPermissions");
-    expect(args).toContain("Bash(mvpb *)");
-    expect(args).not.toContain("Bash(curl *)");
+    expect(args.slice(args.indexOf("--settings"))).toEqual(["--settings", "s.json"]);
+    expect(claudeSettings().permissions.allow).toContain("Bash(mvpb *)");
+    expect(claudeSettings().permissions.allow).not.toContain("Bash(curl *)");
   });
 
   test("the agent's environment keeps the API key but drops other logins and git tokens", () => {
@@ -84,10 +85,8 @@ describe("claude headless runner", () => {
   });
 
   test("publishing, git remotes and config, and teardown are denied to the agent whatever is allowed", () => {
-    const args = claudeArgs("do it", 20);
-    const denied = args.slice(args.indexOf("--disallowedTools") + 1);
+    const denied = claudeSettings().permissions.deny;
     expect(denied).toEqual(expect.arrayContaining(["Bash(git push *)", "Bash(git config *)", "Bash(git remote *)", "Bash(npm publish *)", "Bash(pnpm publish *)", "Bash(mvpb destroy *)", "Bash(rm -rf *)"]));
-    expect(args.indexOf("--disallowedTools")).toBeGreaterThan(args.indexOf("--allowedTools"));
   });
 
   test("login mode withholds the API key, keeps the setup-token, and still blocks other logins", () => {
@@ -108,9 +107,7 @@ describe("claude headless runner", () => {
   });
 
   test("on Windows the agent runs commands through PowerShell, so mvpb and the toolchain are allowed there too, and the denials follow", () => {
-    const args = claudeArgs("do it", 20);
-    const allowed = args.slice(args.indexOf("--allowedTools") + 1, args.indexOf("--disallowedTools"));
-    const denied = args.slice(args.indexOf("--disallowedTools") + 1);
+    const { allow: allowed, deny: denied } = claudeSettings().permissions;
     expect(allowed).toEqual(expect.arrayContaining(["Bash(mvpb *)", "PowerShell(mvpb *)", "PowerShell(git *)", "PowerShell(pnpm *)", "PowerShell(docker *)"]));
     expect(denied).toEqual(expect.arrayContaining(["PowerShell(git push *)", "PowerShell(git config *)", "PowerShell(npm publish *)", "PowerShell(mvpb destroy *)", "PowerShell(Remove-Item -Recurse *)", "PowerShell(rm -r *)"]));
     // every allowed shell prefix is a command, never a bare wildcard
@@ -215,8 +212,9 @@ describe("the agent cannot read the owner's secrets", () => {
     for (const r of ["Read(**/.env)", "Read(**/.env.production)", "Read(**/*.pem)", "Read(~/.ssh/**)", "Bash(cat *.env)", "PowerShell(Get-Content *.pem)"]) expect(DENIED_TOOLS).toContain(r);
     expect(DENIED_TOOLS).not.toContain("Read(**/.env.example)");
   });
-  test("it all still fits on one Windows command line", () => {
-    const args = claudeArgs("x".repeat(2000), 60);
-    expect(args.join(" ").length).toBeLessThan(24_000); // the limit is about 32,000
+  test("the command line stays short enough for cmd.exe, which a claude.cmd shim goes through", () => {
+    const settings = "C:\\Users\\" + "u".repeat(60) + "\\AppData\\Local\\Temp\\mvpb-agent-abc123\\settings.json";
+    const args = claudeArgs("p", 60, settings, "some-model:latest", true);
+    expect(args.map((a) => `"${a}"`).join(" ").length).toBeLessThan(1_000); // cmd.exe stops at 8,191
   });
 });

@@ -65,8 +65,8 @@ export async function auditRepo(i: AuditInput): Promise<AuditCheck[]> {
   const rightsRules = compliance.filter((c) => ["gdpr", "dpdp", "ccpa", "lgpd", "coppa"].includes(c));
 
   // --- secrets
-  const found = await scanOutgoing(i.git, dir, "HEAD", { all: true }).catch(() => []);
-  add({ id: "secrets-history", group: "Secrets", label: "No keys or passwords in the code or its history", level: "needed", ok: found.length === 0, ...(found.length ? { detail: describeFindings(found).split("\n").slice(1, 6).join("; ") } : {}), fix: "Remove them, read them from environment variables, and revoke any key that was real: a key in git history is public the moment the repo is." });
+  const found = await scanOutgoing(i.git, dir, "HEAD", { all: true }).catch(() => undefined);
+  add({ id: "secrets-history", group: "Secrets", label: "No keys or passwords in the code or its history", level: "needed", ok: found?.length === 0, ...(!found ? { detail: "the git history could not be read, so it was not checked" } : found.length ? { detail: describeFindings(found).split("\n").slice(1, 6).join("; ") } : {}), fix: "Remove them, read them from environment variables, and revoke any key that was real: a key in git history is public the moment the repo is." });
   const ignore = read(dir, ".gitignore");
   add({ id: "secrets-ignored", group: "Secrets", label: ".env files are ignored by git", level: "needed", ok: /^\.env\b/m.test(ignore), fix: "Add `.env` and `.env.*` (with `!.env.example`) to .gitignore." });
   const tracked = (await i.git(["ls-files"], { cwd: dir }).catch(() => ({ code: 1, stdout: "", stderr: "" }))).stdout.split(/\r?\n/).filter(Boolean);

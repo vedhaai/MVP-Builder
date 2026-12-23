@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { MvpbConfig } from "./config.js";
@@ -46,24 +46,54 @@ export function scrubEnv(base: NodeJS.ProcessEnv, extra: Record<string, string> 
   return { ...env, ...extra };
 }
 
+/**
+ * Stops the shell AND everything it started. `child.kill()` ends only the shell: a dev server or a test
+ * watcher under it lives on. Windows has `taskkill /T`; elsewhere the command gets its own process group.
+ */
+function killTree(child: ChildProcess): void {
+  if (child.pid === undefined) return;
+  if (process.platform === "win32") {
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+    return;
+  }
+  try {
+    process.kill(-child.pid, "SIGKILL");
+  } catch {
+    // the group is already gone
+  }
+}
+
 export const shellRunner: CommandRunner = (command, { cwd, env, timeoutMs }) =>
   new Promise((resolve) => {
-    const child = spawn(command, { cwd, env, shell: true });
+    const posix = process.platform !== "win32";
+    const child = spawn(command, { cwd, env, shell: true, detached: posix });
     let output = "";
     const keep = (d: Buffer) => {
       output = (output + d.toString()).slice(-60_000);
     };
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
-    const timer = setTimeout(() => child.kill(), timeoutMs);
-    child.on("error", (e) => {
+    // a process group of its own no longer gets the terminal's Ctrl+C, so pass it on
+    const onSignal = (signal: NodeJS.Signals) => {
+      killTree(child);
+      process.kill(process.pid, signal);
+    };
+    const signals: NodeJS.Signals[] = posix ? ["SIGINT", "SIGTERM", "SIGHUP"] : [];
+    for (const s of signals) process.once(s, onSignal);
+    const done = (result: CommandResult) => {
       clearTimeout(timer);
-      resolve({ code: 1, output: output + String(e) });
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      resolve({ code: code ?? 1, output });
-    });
+      for (const s of signals) process.removeListener(s, onSignal);
+      resolve(result);
+    };
+    const timer = setTimeout(() => {
+      killTree(child);
+      // do not wait for "close": something that escaped the kill may still hold the pipes open
+      child.stdout.destroy();
+      child.stderr.destroy();
+      done({ code: 124, output: `${output}\nStopped: the command was still running after ${Math.round(timeoutMs / 1000)}s.` });
+    }, timeoutMs);
+    child.on("error", (e) => done({ code: 1, output: output + String(e) }));
+    child.on("close", (code) => done({ code: code ?? 1, output }));
   });
 
 export interface RunOptions {

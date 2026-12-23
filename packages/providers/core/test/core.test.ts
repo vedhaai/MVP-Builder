@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -89,7 +89,7 @@ describe("git credential handling", () => {
       header: basicAuthHeader("x-access-token", TOKEN),
       base: { PATH: "p", GIT_CONFIG_COUNT: "9", GIT_CONFIG_KEY_0: "stale" },
     });
-    expect(env["GIT_CONFIG_COUNT"]).toBe("2");
+    expect(env["GIT_CONFIG_COUNT"]).toBe("4");
     expect(env["GIT_CONFIG_KEY_0"]).toBe("http.https://github.com/.extraheader");
     expect(env["GIT_CONFIG_VALUE_0"]).toMatch(/^AUTHORIZATION: basic /);
     expect(env["GIT_CONFIG_KEY_1"]).toBe("credential.helper");
@@ -163,4 +163,24 @@ describe("redaction", () => {
     expect(url).toContain("https://ada:[redacted]@example.com/r.git");
     expect(redact("a normal line, user@example.com and https://example.com/path")).toBe("a normal line, user@example.com and https://example.com/path");
   });
+});
+
+test("a hook in the repository does not run during an authenticated git call, so it cannot read the token", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mvpb-hook-"));
+  try {
+    const env = gitAuthEnv({ baseUrl: "https://github.com/", header: basicAuthHeader("x-access-token", "not-a-real-token") });
+    const git = async (args: string[], e?: NodeJS.ProcessEnv) => expect((await runGit(args, { cwd: dir, ...(e ? { env: e } : {}) })).code, args.join(" ")).toBe(0);
+    await git(["init", "-q", "work"]);
+    await git(["init", "-q", "--bare", "remote.git"]);
+    const work = join(dir, "work");
+    writeFileSync(join(work, ".git", "hooks", "pre-push"), "#!/bin/sh\necho ran > hook-ran\n", { mode: 0o755 });
+    await git(["-C", "work", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "c"]);
+    await git(["-C", "work", "push", "-q", "../remote.git", "HEAD:refs/heads/a"]);
+    expect(existsSync(join(work, "hook-ran")), "the hook runs on an ordinary push").toBe(true);
+    rmSync(join(work, "hook-ran"));
+    await git(["-C", "work", "push", "-q", "../remote.git", "HEAD:refs/heads/b"], env);
+    expect(existsSync(join(work, "hook-ran"))).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

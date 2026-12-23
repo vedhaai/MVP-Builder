@@ -38,8 +38,8 @@ describe("ollama", () => {
 
   it("points Claude Code and Codex at the local model", () => {
     expect(claudeOllamaEnv({ host: "http://h", model: "m" })).toEqual({ ANTHROPIC_BASE_URL: "http://h", ANTHROPIC_AUTH_TOKEN: "ollama", ANTHROPIC_API_KEY: "" });
-    expect(claudeArgs("p", 3, "m").slice(0, 2)).toEqual(["--model", "m"]);
-    expect(claudeArgs("p", 3)).not.toContain("--model");
+    expect(claudeArgs("p", 3, "s.json", "m").slice(0, 2)).toEqual(["--model", "m"]);
+    expect(claudeArgs("p", 3, "s.json")).not.toContain("--model");
     expect(codexArgs("p", "m")).toEqual(expect.arrayContaining(["--oss", "--local-provider", "ollama", "-m", "m"]));
     expect(codexArgs("p")).not.toContain("--oss");
   });

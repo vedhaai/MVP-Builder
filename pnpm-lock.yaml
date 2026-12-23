@@ -214,8 +214,8 @@ importers:
   apps/cli:
     dependencies:
       '@azure/msal-node':
-        specifier: ^7.2.3
-        version: 7.2.3
+        specifier: ^7.2.5
+        version: 7.2.5
       '@napi-rs/keyring':
         specifier: ^2.1.2
         version: 2.1.2
@@ -286,12 +286,12 @@ importers:
 
 packages:
 
-  '@azure/msal-common@16.17.0':
-    resolution: {integrity: sha512-rNvtEm7Axzj18neIk0C8kjr1ZXbJsHkWDqGedCfOiLVBjSCxWBcbJ26/I7g9owoeGKUoyrOgs73cIk7WxLd9qA==}
+  '@azure/msal-common@16.18.1':
+    resolution: {integrity: sha512-TIVEKteNU/wwaGYhdxr399oRfE/J9XR4tJVW5SSrh5q97sSrjT/FMuJtZx1YrXaRO1zd1vEFreZWEStiL29Hcg==}
     engines: {node: '>=0.8.0'}
 
-  '@azure/msal-node@7.2.3':
-    resolution: {integrity: sha512-eRIo5XuQAJrubo4514gEnmREKI35045LItjucOEK/YNQYj3LhEpYEbBdqjlu/wmd9Rcqp2c3GJ4ynFoEqby3sg==}
+  '@azure/msal-node@7.2.5':
+    resolution: {integrity: sha512-DmgN4jTdXbxDY4z8L4rnwOPzEllidzKAH5ep5AlLPxejMPW1w42KxlGbyKpYdiDukopt0CKDnNKU9hPz47fd+g==}
     engines: {node: '>=20'}
 
   '@babel/helper-string-parser@7.29.17':
@@ -1631,11 +1631,11 @@ packages:
 
 snapshots:
 
-  '@azure/msal-common@16.17.0': {}
+  '@azure/msal-common@16.18.1': {}
 
-  '@azure/msal-node@7.2.3':
+  '@azure/msal-node@7.2.5':
     dependencies:
-      '@azure/msal-common': 16.17.0
+      '@azure/msal-common': 16.18.1
       jsonwebtoken: 9.0.3
 
   '@babel/helper-string-parser@7.29.17': {}

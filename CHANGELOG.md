@@ -3,6 +3,8 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+
+## 1.2.0
 - Security: `git push` by the agent now fails however it is written (for example `git -C <folder> push`, which the permission rules did not catch). Applies to every autopilot agent, and to Claude Code sessions in the workspace after running `mvpb init` again. Stored git credentials are not offered to the agent either, so a dependency from a private git repository will not install during a build.
 - Node.js 22.12 or higher is now required (the old claim of Node 20 was never tested, and a dependency already needed 22.12).
 

@@ -65,8 +65,11 @@ const DENIED = [
 ];
 // PowerShell's own spellings of a recursive delete are denied as well as the Bash one
 const DENIED_POWERSHELL_ONLY = ["Remove-Item -Recurse", "rm -r", "ri -r", "del -Recurse", "rd /s", "rmdir /s"];
+// A remote with its own push address is not covered by the push block (pushBlockEnv), however git is called.
+const DENIED_ANYWHERE = ["git * remote set-url*", "git *pushurl*"];
 export const DENIED_TOOLS = [
   ...READ_DENY,
+  ...DENIED_ANYWHERE.flatMap((c) => [`Bash(${c})`, `PowerShell(${c})`]),
   ...SHELL_READ_DENY,
   ...DENIED.flatMap((c) => [`Bash(${c})`, `Bash(${c} *)`]),
   ...[...DENIED, ...DENIED_POWERSHELL_ONLY].flatMap((c) => [`PowerShell(${c})`, `PowerShell(${c} *)`]),

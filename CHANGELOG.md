@@ -1,8 +1,10 @@
-# Changelog
+﻿# Changelog
 
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+
+## 1.2.1
 - Security: stronger protection of the GitHub token during the CLI's git calls. Upgrade to this version. The CLI now refuses to use your sign-in in a repository whose `.git/config` has settings outside the ordinary ones, and names them.
 - Correction to 1.2.0: the block on the agent's `git push` does not cover a remote that has its own push address (`pushurl`). Protect `main` on GitHub.
 

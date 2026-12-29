@@ -4,7 +4,7 @@ Thanks for helping. This project builds software with coding agents, so changes 
 
 ## Setup
 
-You need Node 22 or newer and [pnpm](https://pnpm.io) (the version is pinned in `package.json`, and Corepack picks it up).
+You need Node 22.12 or newer and [pnpm](https://pnpm.io) (the version is pinned in `package.json`, and Corepack picks it up).
 
 ```bash
 pnpm install

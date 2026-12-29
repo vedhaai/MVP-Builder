@@ -3,6 +3,10 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Security: `git push` by the agent now fails however it is written (for example `git -C <folder> push`, which the permission rules did not catch). Applies to every autopilot agent, and to Claude Code sessions in the workspace after running `mvpb init` again. Stored git credentials are not offered to the agent either, so a dependency from a private git repository will not install during a build.
+- Node.js 22.12 or higher is now required (the old claim of Node 20 was never tested, and a dependency already needed 22.12).
+
+## 1.1.2
 - Fix (Windows): autopilot could not start when `claude` was installed through npm (`claude.cmd`): "The command line is too long". The permission rules are now passed to Claude Code in a temporary settings file.
 - Security: the check for secrets before a push now also reads renamed files and what was typed in while resolving a merge conflict, treats `.envrc` as a secret file (also in `mvpb adopt`), and refuses the push when it cannot read the history instead of letting it through. `mvpb audit` reports the history as not checked in that case.
 - Security: git hooks and the file-system monitor are off during the CLI's authenticated git calls, so a script in the project cannot read the GitHub token.

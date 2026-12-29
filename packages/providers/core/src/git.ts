@@ -37,6 +37,21 @@ export function gitAuthEnv(opts: {
   return env;
 }
 
+/**
+ * Git configuration for the AGENT's environment, so that `git push` fails however it is written (`git -C dir
+ * push`, `git --no-pager push`, a URL typed out), which a text rule on the command cannot promise. Every
+ * HTTPS or SSH push address is rewritten to one that does not exist, and stored credentials are not offered.
+ * gitAuthEnv drops every GIT_CONFIG_* variable, so the CLI's own pushes are not affected even when the agent
+ * starts them. A guard rail, not a sandbox: a program that clears the variable gets round it.
+ *
+ * GIT_CONFIG_PARAMETERS (what `git -c` uses), not GIT_CONFIG_KEY_n: some agents drop variables named *KEY*.
+ */
+export function pushBlockEnv(): { GIT_CONFIG_PARAMETERS: string; GIT_TERMINAL_PROMPT: string; GCM_INTERACTIVE: string } {
+  const to = "url.mvpb-push-blocked://.pushInsteadOf=";
+  const entries = ["credential.helper=", `${to}https://`, `${to}http://`, `${to}ssh://`, `${to}git@`];
+  return { GIT_CONFIG_PARAMETERS: entries.map((e) => `'${e}'`).join(" "), GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" };
+}
+
 /** Remotes are stored without credentials. */
 export function assertCredentialFreeRemote(url: string): void {
   if (/^[a-z][a-z0-9+.-]*:\/\/[^/@\s]+@/i.test(url) && !/^ssh:\/\/git@/i.test(url)) {

@@ -4,6 +4,7 @@
  * cost, so `--max-budget-usd` cannot stop them. Flags and error wording are from each tool's docs
  * and unverified against a live run; classification reuses the tested text classifier.
  */
+import { pushBlockEnv } from "@mvpb/providers-core";
 import type { AgentResult, AgentRunner } from "./autopilot.js";
 import { agentEnv, classifyError } from "./claudeRunner.js";
 import { isAgentId, type AgentId } from "./agents.js";
@@ -112,7 +113,7 @@ export class PlainHeadless implements AgentRunner {
       try {
         child = launch(l, args, {
           cwd: opts.cwd,
-          env: { ...scrubEnv(this.env, this.login ? { withhold: this.p.keyVars } : {}), ...(this.p.env?.(prompt) ?? {}), ...(this.local ? { OLLAMA_HOST: this.local.host } : {}) },
+          env: { ...scrubEnv(this.env, this.login ? { withhold: this.p.keyVars } : {}), ...pushBlockEnv(), ...(this.p.env?.(prompt) ?? {}), ...(this.local ? { OLLAMA_HOST: this.local.host } : {}) },
           ...(viaStdin ? { stdin: prompt } : {}),
         });
       } catch (e) {

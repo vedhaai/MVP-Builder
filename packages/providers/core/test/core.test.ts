@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -13,6 +13,7 @@ import {
   pushBlockEnv,
   redact,
   runGit,
+  unsafeConfigKeys,
   withRetry,
 } from "../src/index.js";
 
@@ -90,7 +91,7 @@ describe("git credential handling", () => {
       header: basicAuthHeader("x-access-token", TOKEN),
       base: { PATH: "p", GIT_CONFIG_COUNT: "9", GIT_CONFIG_KEY_0: "stale" },
     });
-    expect(env["GIT_CONFIG_COUNT"]).toBe("4");
+    expect(env["GIT_CONFIG_COUNT"]).toBe("8");
     expect(env["GIT_CONFIG_KEY_0"]).toBe("http.https://github.com/.extraheader");
     expect(env["GIT_CONFIG_VALUE_0"]).toMatch(/^AUTHORIZATION: basic /);
     expect(env["GIT_CONFIG_KEY_1"]).toBe("credential.helper");
@@ -210,5 +211,47 @@ describe("the agent cannot push", () => {
   test("the CLI's authenticated git drops the block", () => {
     const env = gitAuthEnv({ baseUrl: "https://github.com/", header: "h", base: { ...pushBlockEnv() } });
     expect(env["GIT_CONFIG_PARAMETERS"]).toBeUndefined();
+  });
+});
+
+describe("the token is not used where the repository's config could take it", () => {
+  let dir = "";
+  const env = () => gitAuthEnv({ baseUrl: "https://github.com/", header: basicAuthHeader("x-access-token", "not-a-real-token") });
+  const add = (config: string) => appendFileSync(join(dir, ".git", "config"), config);
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "mvpb-config-"));
+    await runGit(["init", "-q", "."], { cwd: dir });
+    await runGit(["remote", "add", "origin", "https://github.com/example/none.git"], { cwd: dir });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test("a program named by the config does not run", async () => {
+    writeFileSync(join(dir, "p.sh"), "echo ran > ran\n");
+    add('[protocol "ext"]\n\tallow = always\n[url "ext::sh p.sh "]\n\tinsteadOf = https://github.com/\n');
+    const r = await runGit(["fetch", "origin"], { cwd: dir, env: env() });
+    expect(r.code).toBe(128);
+    expect(r.stderr).toContain("Not using your GitHub sign-in");
+    expect(existsSync(join(dir, "ran"))).toBe(false);
+  });
+
+  test.each([
+    ["a proxy", "[http]\n\tproxy = http://127.0.0.1:1\n"],
+    ["no certificate check", "[http]\n\tsslVerify = false\n"],
+    ["a push address", '[remote "origin"]\n\tpushurl = https://example.invalid/x.git\n'],
+    ["an included file", "[include]\n\tpath = other\n"],
+    ["an ssh command", "[core]\n\tsshCommand = sh p.sh\n"],
+  ])("refuses %s", async (_name, config) => {
+    add(config);
+    const r = await runGit(["fetch", "origin"], { cwd: dir, env: env() });
+    expect(r.stderr).toContain("Not using your GitHub sign-in");
+  });
+
+  test("what git, editors and gh write themselves is allowed", () => {
+    expect(unsafeConfigKeys(["core.repositoryformatversion", "core.ignorecase", "remote.origin.url", "remote.origin.fetch", "branch.story/S-001.merge", "branch.main.vscode-merge-base", "user.email", "remote.origin.gh-resolved", ""])).toEqual([]);
+  });
+
+  test("without the token, git runs as usual", async () => {
+    add("[http]\n\tproxy = http://127.0.0.1:1\n");
+    expect((await runGit(["status"], { cwd: dir })).code).toBe(0);
   });
 });

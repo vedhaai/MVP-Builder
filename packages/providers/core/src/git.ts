@@ -26,6 +26,11 @@ export function gitAuthEnv(opts: {
     ["credential.helper", ""],
     ["core.hooksPath", "/dev/null"], // git on Windows understands this path too
     ["core.fsmonitor", "false"],
+    // held here too, above whatever the repository says, in case it changes after it was checked
+    ["protocol.ext.allow", "never"],
+    ["core.askPass", ""],
+    [`http.${opts.baseUrl}.sslVerify`, "true"],
+    ["fetch.recurseSubmodules", "false"],
   ];
   env["GIT_CONFIG_COUNT"] = String(entries.length);
   entries.forEach(([k, v], i) => {
@@ -65,7 +70,50 @@ export interface GitResult {
   stderr: string;
 }
 
-export function runGit(
+/**
+ * The settings a repository may have when git is run in it with the token. An agent writes to these
+ * repositories, and their config can name programs for git to run (which inherit the token with the
+ * environment) or send the request elsewhere. So this lists what is allowed, not what is dangerous:
+ * a setting nobody thought of is refused.
+ */
+const SAFE_LOCAL_CONFIG = [
+  /^core\.(repositoryformatversion|filemode|bare|logallrefupdates|symlinks|ignorecase|precomposeunicode|autocrlf|safecrlf|eol|longpaths|protecthfs|protectntfs|hidedotfiles|fscache|untrackedcache|quotepath|hookspath|fsmonitor|excludesfile|attributesfile)$/,
+  /^remote\..+\.(url|fetch|prune|tagopt|gh-resolved)$/,
+  /^branch\..+\.(remote|merge|rebase|vscode-merge-base|gh-merge-base)$/,
+  /^(user\.(name|email|signingkey)|pull\.(rebase|ff)|push\.(default|autosetupremote|followtags)|init\.defaultbranch|gc\.auto|fetch\.prune|merge\.(conflictstyle|ff)|rebase\.(autostash|autosquash))$/,
+  /^(color|advice)\./,
+];
+
+export function unsafeConfigKeys(names: string[]): string[] {
+  return [...new Set(names.filter((n) => n && !SAFE_LOCAL_CONFIG.some((re) => re.test(n))))];
+}
+
+const carriesToken = (env: NodeJS.ProcessEnv | undefined): boolean =>
+  !!env && Object.entries(env).some(([k, v]) => k.startsWith("GIT_CONFIG_KEY_") && !!v?.endsWith(".extraheader"));
+
+/** Why git must not be run with the token in `cwd`, or undefined when it may. */
+async function refusal(cwd: string): Promise<string | undefined> {
+  if ((await spawnGit(["rev-parse", "--git-dir"], { cwd })).code !== 0) return undefined; // no repository, so no repository config
+  const list = await spawnGit(["config", "--local", "--list", "--name-only", "-z"], { cwd });
+  if (list.code !== 0) return `Not using your GitHub sign-in: the git config of ${cwd} could not be read.`;
+  const bad = unsafeConfigKeys(list.stdout.split("\0"));
+  if (bad.length === 0) return undefined;
+  const shown = bad.slice(0, 5).map((k) => (k.length > 80 ? `${k.slice(0, 80)}...` : k));
+  return `Not using your GitHub sign-in: the git config of ${cwd} has settings that could run a program or send the token elsewhere: ${shown.join(", ")}. Look at .git/config there, remove them, and run again.`;
+}
+
+export async function runGit(
+  args: string[],
+  opts: { cwd: string; env?: NodeJS.ProcessEnv },
+): Promise<GitResult> {
+  if (carriesToken(opts.env)) {
+    const why = await refusal(opts.cwd);
+    if (why) return { code: 128, stdout: "", stderr: why };
+  }
+  return spawnGit(args, opts);
+}
+
+function spawnGit(
   args: string[],
   opts: { cwd: string; env?: NodeJS.ProcessEnv },
 ): Promise<GitResult> {

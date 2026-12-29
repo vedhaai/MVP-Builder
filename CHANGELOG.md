@@ -3,6 +3,8 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Security: stronger protection of the GitHub token during the CLI's git calls. Upgrade to this version. The CLI now refuses to use your sign-in in a repository whose `.git/config` has settings outside the ordinary ones, and names them.
+- Correction to 1.2.0: the block on the agent's `git push` does not cover a remote that has its own push address (`pushurl`). Protect `main` on GitHub.
 
 ## 1.2.0
 - Security: `git push` by the agent now fails however it is written (for example `git -C <folder> push`, which the permission rules did not catch). Applies to every autopilot agent, and to Claude Code sessions in the workspace after running `mvpb init` again. Stored git credentials are not offered to the agent either, so a dependency from a private git repository will not install during a build.

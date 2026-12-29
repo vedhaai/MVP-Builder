@@ -20,7 +20,11 @@ Only the latest published release of `@vedhaai/mvp-builder` gets security fixes.
 - The deny-list matches the start of a command, so another spelling (`git -C <folder> config ...`) is not caught.
 - `git push` is also blocked inside git: in autopilot, and in Claude Code sessions in the workspace, every HTTPS
   and SSH push address is rewritten to one that does not exist and stored git credentials are not offered. A
-  program that clears that setting gets round it. Branch protection on the server is what really guards `main`.
+  program that clears that setting, or a remote with its own push address (`pushurl`), gets round it. Branch
+  protection on the server is what really guards `main`.
+- Before the CLI uses your token in a repository, it checks that repository's git config against a list of
+  ordinary settings and refuses otherwise. This does not cover your global git config, or a program that runs
+  as you in the background while the CLI works.
 - The agent gets an allow-list environment: its own API key and what a shell needs. Other variables are not passed
   unless you name them in `MVPB_AGENT_ENV_PASS`. Logins and tokens (GitHub, npm, cloud, SSH agent) are never passed.
 - Tokens live in your OS keychain. Output is scrubbed of token-shaped text. The read rules for `.env`, key files

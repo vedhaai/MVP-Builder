@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/vedhaai/MVP-Builder">
-    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@1.1.2/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
+    <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@1.2.0/assets/header.png" alt="MVP Builder: turn a plain-language requirement into a working, tested MVP, driven from your coding agent" width="100%" />
   </a>
 </p>
 
@@ -8,7 +8,7 @@
   <a href="https://www.npmjs.com/package/@vedhaai/mvp-builder"><img alt="npm version" src="https://img.shields.io/npm/v/@vedhaai/mvp-builder?style=flat-square&color=eb741d" /></a>
   <img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-181820?style=flat-square" />
   <a href="https://www.npmjs.com/package/@vedhaai/mvp-builder"><img alt="npm total downloads" src="https://img.shields.io/npm/dt/@vedhaai/mvp-builder?style=flat-square&color=181820&label=downloads" /></a>
-  <img alt="Node.js 20 or higher" src="https://img.shields.io/badge/node-%E2%89%A520-181820?style=flat-square" />
+  <img alt="Node.js 22.12 or higher" src="https://img.shields.io/badge/node-%E2%89%A522.12-181820?style=flat-square" />
 </p>
 
 <p align="center">
@@ -24,7 +24,7 @@
 
 **Describe the product you want. Get a working, tested app in your own GitHub repos.**
 
-`mvpb` is a command-line tool that drives your coding agent (Claude Code) through a whole product build: it interviews you, plans the work, designs the app, builds it story by story, tests it and hands it over. The CLI is the state machine and the referee. The agent writes code, but it never holds your tokens, never merges, and never decides whether its own work passed.
+`mvpb` is a command-line tool that drives your coding agent (Claude Code) through a whole product build: it interviews you, plans the work, designs the app, builds it story by story, tests it and hands it over. The CLI is the state machine and the referee. The agent writes code, while the CLI does the pushing and merging and decides whether the work passed. The agent is not sandboxed: see [what protects you, and what does not](https://github.com/vedhaai/MVP-Builder/blob/master/SECURITY.md).
 
 ```text
 → requirement in, running app out
@@ -95,7 +95,7 @@ Every requirement gets scenarios in plain WHEN/THEN form, and every scenario lat
 - **The agent can't mark its own homework.** `mvpb done` runs install, migrations, lint, typecheck, unit tests and end-to-end tests itself and reads the reports. A missing report, zero tests or a single failure is a failed step, whatever the agent said. Weakening a test is flagged and needs a written reason from a fresh reviewer.
 - **Fresh context for every story.** One long chat degrades. Here each story, review and design phase runs in a new agent context and returns only a short summary, so the last story gets the same attention as the first.
 - **You stay in control of the two decisions that matter.** The plan and the design are approved by you, in your own terminal. An agent cannot approve for you.
-- **Secrets stay out of the agent's reach.** Your GitHub token lives in the OS keychain. Only the CLI pushes, opens pull requests and merges.
+- **Your token is not handed to the agent.** It lives in the OS keychain, and only the CLI uses it to push, open pull requests and merge. These are guard rails, not a sandbox: the agent runs code as you, so use a dev container or a VM for unattended builds.
 - **It survives interruptions.** State is recorded in the CLI and in git. Close the laptop, hit a usage limit or lose `.mvpb/`, and it picks up where it left off (`mvpb verify --rebuild` recovers state from the board and git).
 - **You get a real project.** Your repos, a project board with epics, features and stories, pull requests, CI, tests, a handover report and a run guide.
 
@@ -109,7 +109,7 @@ Every requirement gets scenarios in plain WHEN/THEN form, and every scenario lat
 
 ## Quick start
 
-**You need:** Node.js 20 or higher, git, a GitHub account, and a coding agent: [Claude Code](https://claude.com/claude-code), Codex, Gemini CLI, Cursor, GitHub Copilot, Continue or CrewAI. The generated app needs Node.js 22, [pnpm](https://pnpm.io) and Docker (for the local database).
+**You need:** Node.js 22.12 or higher, git, a GitHub account, and a coding agent: [Claude Code](https://claude.com/claude-code), Codex, Gemini CLI, Cursor, GitHub Copilot, Continue or CrewAI. The generated app needs Node.js 22 too, [pnpm](https://pnpm.io) and Docker (for the local database).
 
 Install the CLI:
 
@@ -189,7 +189,7 @@ Claude Code, Codex and Continue support it. Small models (7B to 8B) often lose t
 ## How a build runs
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@1.1.2/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
+  <img src="https://cdn.jsdelivr.net/npm/@vedhaai/mvp-builder@1.2.0/assets/workflow.png" alt="The fifteen steps of a build: intake, plan, your approval, setup, design, plan review, your approval, publish, stories, board sync, build, wave review, final testing, final review and handover" width="100%" />
 </p>
 
 | # | Step | Who | What happens |
@@ -229,7 +229,8 @@ Claude Code, Codex and Continue support it. Small models (7B to 8B) often lose t
   - **Extra libraries:** an ORM (Prisma, Drizzle, SQLAlchemy, Hibernate, EF Core, GORM, ...), a UI library (MUI, Chakra, Ant Design, shadcn/ui, Vuetify, ...), styling (Tailwind, Bootstrap, Sass), state (Redux Toolkit, Zustand, TanStack Query, Pinia, NgRx) and auth (Passport, Auth.js, Auth0, Clerk) are asked as separate questions, skipped when named in your requirement, and wired in properly: the ORM's own migrations, the UI library's theme carrying your design tokens. Known libraries that do not fit your stack are rejected at setup.
   - Every app keeps one API contract (health, register, login, logout, me, session cookie), whatever the technology.
 - **Production profile:** setup asks expected scale (small, growth, large), single or multi-tenant, compliance (GDPR, HIPAA, SOC 2, PCI or your own) and cloud (Azure, AWS, GCP, self-hosted). The answers are written to `openspec/production-profile.md` and decide what is mandatory: queues, caching and autoscaling for growth, a multi-region plan for large, tenant isolation for multi-tenant, the controls each compliance rule needs, and the infrastructure-as-code tool for your cloud.
-- **Production standards:** every app is built to a production baseline, not a demo: OWASP protections, server-side authorization, validated input, rate limits, secure headers, migrations, health checks, structured logs, a production Dockerfile, CI, infrastructure as code, a runbook and a readiness checklist. Before handover a reviewer scores eight areas and the CLI checks the files exist; the build is not handed over while a critical finding is open.- **Layout:** one monorepo, or three repos (spec, web, api), your choice at setup.
+- **Production standards:** every app is built to a production baseline, not a demo: OWASP protections, server-side authorization, validated input, rate limits, secure headers, migrations, health checks, structured logs, a production Dockerfile, CI, infrastructure as code, a runbook and a readiness checklist. Before handover a reviewer scores eight areas and the CLI checks the files exist; the build is not handed over while a critical finding is open.
+- **Layout:** one monorepo, or three repos (spec, web, api), your choice at setup.
 - **Quality built in:** lint, typecheck, unit tests, Playwright end-to-end tests with axe accessibility checks in light and dark, GitHub Actions CI, Docker and Docker Compose, infrastructure as code for your cloud.
 - **A design system:** tokens for color, type, space, radius and shadow in light and dark; a component library; a `/styleguide` page; a screenshot script for visual review.
 - **Documentation:** the product spec, the design, the traceability matrix, the decisions you made, and a handover report.
@@ -239,7 +240,7 @@ Claude Code, Codex and Continue support it. Small models (7B to 8B) often lose t
 
 ## Autopilot
 
-`mvpb run` drives a coding agent in headless mode (`--agent claude`, `codex`, `gemini` or `crewai`; Cursor, Copilot and Continue have no headless mode here, use their `/mvpb-start` command in the app) through the whole build, one step at a time, each in a fresh session. It stops at every step that is yours.
+`mvpb run` drives a coding agent in headless mode (`--agent claude`, or the experimental `codex`, `gemini` and `crewai`, which have not had a full live build; Cursor, Copilot and Continue have no headless mode here, use their `/mvpb-start` command in the app) through the whole build, one step at a time, each in a fresh session. It stops at every step that is yours.
 
 ```bash
 export ANTHROPIC_API_KEY=...        # your own key from the Anthropic Console
@@ -270,7 +271,7 @@ It rides out API outages and rate limits, waits for CI, and waits out a usage li
 ## What is and is not verified
 
 - **Verified live (Windows):** a complete autopilot build with Claude Code and its own sign-in (`--login`): intake to handover with a real GitHub repo, board, pull requests and CI, a React single-page site, two approvals. `mvpb init` writes the files for every agent. CrewAI's runner was run end to end against a local Ollama model on a small task.
-- **Not verified live:** autopilot with Codex or Gemini CLI (finding their program and using their sign-in is covered by tests only), complete builds on other stacks (Python, Java, .NET, mobile, a backend with a database), and macOS or Linux. The file locations for Codex, Gemini CLI, Cursor, GitHub Copilot and Continue come from each tool's documentation. If something does not work there, tell us: that is how it gets fixed.
+- **Experimental, not verified live:** autopilot with Codex or Gemini CLI (finding their program and using their sign-in is covered by tests only), complete builds on other stacks (Python, Java, .NET, mobile, a backend with a database), and macOS or Linux. The file locations for Codex, Gemini CLI, Cursor, GitHub Copilot and Continue come from each tool's documentation. If something does not work there, tell us: that is how it gets fixed.
 - **Simulated:** the repository's end-to-end tests use a fake GitHub and a stand-in agent that writes a React with Node/Express app.
 
 ## Commands

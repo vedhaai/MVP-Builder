@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { pushBlockEnv } from "@mvpb/providers-core";
 import { MVPB_DIR, newState, saveState, stateExists } from "@mvpb/core";
 import { agentSpec, type AgentId } from "./agents.js";
 import { CURSOR_READ_DENY, READ_DENY, SHELL_READ_DENY } from "./secretFiles.js";
@@ -46,7 +47,7 @@ const PERMISSION_FILES: Partial<Record<AgentId, { path: string; merge(s: Json): 
       path: ".claude/settings.json",
       merge: (s) => {
         const p = obj(s["permissions"]);
-        return { ...s, permissions: { ...p, defaultMode: p["defaultMode"] ?? "acceptEdits", allow: union(p["allow"], CLAUDE_ALLOW), deny: union(p["deny"], CLAUDE_DENY) } };
+        return { ...s, env: { ...pushBlockEnv(), ...obj(s["env"]) }, permissions: { ...p, defaultMode: p["defaultMode"] ?? "acceptEdits", allow: union(p["allow"], CLAUDE_ALLOW), deny: union(p["deny"], CLAUDE_DENY) } };
       },
     },
   ],

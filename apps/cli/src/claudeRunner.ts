@@ -4,6 +4,7 @@
  * keys and error wording are unverified against a live run, so parsing is defensive and the
  * classification is a pure function with tests.
  */
+import { pushBlockEnv } from "@mvpb/providers-core";
 import type { AgentError, AgentResult, AgentRunner } from "./autopilot.js";
 import { claudeOllamaEnv, type LocalModel } from "./ollama.js";
 import { CLAUDE_SPEC, findAgentBinary, notFoundHint } from "./agentBinary.js";
@@ -307,7 +308,7 @@ export class ClaudeHeadless implements AgentRunner {
         writeFileSync(settingsFile, JSON.stringify(claudeSettings()));
         child = launch(l, claudeArgs(prompt, opts.maxTurns, settingsFile, this.local?.model, l.batch), {
           cwd: opts.cwd,
-          env: { ...agentEnv(this.env, { claudeLogin: this.claudeLogin && !this.local }), ...(this.local ? claudeOllamaEnv(this.local) : {}) },
+          env: { ...agentEnv(this.env, { claudeLogin: this.claudeLogin && !this.local }), ...pushBlockEnv(), ...(this.local ? claudeOllamaEnv(this.local) : {}) },
           ...(l.batch ? { stdin: prompt } : {}),
         });
       } catch (e) {

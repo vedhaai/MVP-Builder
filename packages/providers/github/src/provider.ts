@@ -384,7 +384,7 @@ export class GitHubProvider implements Provider {
 
   async repoIds(repo: RepoRef): Promise<{ repoId: number; ownerId: number }> {
     const { data } = await this.call(() => this.octokit.rest.repos.get(gh(repo)));
-    return { repoId: data.id, ownerId: data.owner.id };
+    return { repoId: Number(data.id), ownerId: Number(data.owner.id) };
   }
 
   async findBoard(repo: RepoRef): Promise<BoardRef | undefined> {

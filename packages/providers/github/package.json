@@ -14,6 +14,6 @@
   },
   "dependencies": {
     "@mvpb/providers-core": "workspace:*",
-    "octokit": "^5.0.5"
+    "octokit": "^5.0.7"
   }
 }

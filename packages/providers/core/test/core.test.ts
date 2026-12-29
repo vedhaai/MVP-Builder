@@ -10,6 +10,7 @@ import {
   assertCredentialFreeRemote,
   basicAuthHeader,
   gitAuthEnv,
+  pushBlockEnv,
   redact,
   runGit,
   withRetry,
@@ -183,4 +184,31 @@ test("a hook in the repository does not run during an authenticated git call, so
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+describe("the agent cannot push", () => {
+  let dir = "";
+  beforeEach(async () => {
+    dir = mkdtempSync(join(tmpdir(), "mvpb-block-"));
+    await runGit(["init", "-q", "w"], { cwd: dir });
+    await runGit(["-c", "user.name=t", "-c", "user.email=t@example.test", "commit", "-q", "--allow-empty", "-m", "x"], { cwd: join(dir, "w") });
+    await runGit(["remote", "add", "origin", "https://example.invalid/a/b.git"], { cwd: join(dir, "w") });
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  test.each([
+    ["-C", ["-C", "w", "push", "origin", "HEAD"]],
+    ["--no-pager", ["-C", "w", "--no-pager", "push", "origin", "HEAD"]],
+    ["a typed https URL", ["-C", "w", "push", "https://example.invalid/a/b.git", "HEAD"]],
+    ["a typed ssh URL", ["-C", "w", "push", "git@example.invalid:a/b.git", "HEAD"]],
+  ])("push fails when written with %s", async (_name, args) => {
+    const r = await runGit(args, { cwd: dir, env: { ...process.env, ...pushBlockEnv() } });
+    expect(r.code).not.toBe(0);
+    expect(r.stderr).toContain("mvpb-push-blocked");
+  });
+
+  test("the CLI's authenticated git drops the block", () => {
+    const env = gitAuthEnv({ baseUrl: "https://github.com/", header: "h", base: { ...pushBlockEnv() } });
+    expect(env["GIT_CONFIG_PARAMETERS"]).toBeUndefined();
+  });
 });

@@ -109,7 +109,7 @@ export function buildHandover(root: string, engine: Engine): HandoverFiles {
     "",
     `The full guide is in \`${base}/reports/run-guide.md\`. In short:`,
     "",
-    ...runGuide.split("\n").filter((l) => l.startsWith("cd ") || l.startsWith("docker ") || l.startsWith("pnpm ") || l.startsWith("DATABASE_URL")).map((l) => `    ${l}`),
+    ...startCommands(runGuide).map((l) => `    ${l}`),
     "",
     "## What was measured",
     "",
@@ -171,4 +171,17 @@ export function completionMessage(engine: Engine): string {
     repoNames: Object.values(repos).map((r) => r.url),
     report: `${baseDir(state)}/reports/handover.md`,
   });
+}
+
+/** The commands in the run guide's "Start it" section (the lines inside its code blocks), whatever the package manager. */
+export function startCommands(runGuide: string): string[] {
+  const lines: string[] = [];
+  let inStart = false;
+  let inFence = false;
+  for (const l of runGuide.split("\n")) {
+    if (l.startsWith("## ")) inStart = l.trim() === "## Start it";
+    else if (inStart && l.startsWith("```")) inFence = !inFence;
+    else if (inStart && inFence && l.trim()) lines.push(l);
+  }
+  return lines;
 }

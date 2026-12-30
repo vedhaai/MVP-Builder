@@ -179,6 +179,9 @@ describe("what the agent may run, and saying what it was refused", () => {
     expect(ALLOWED_TOOLS.some((r) => /Remove-Item|\brm\b|Stop-Process|Invoke-WebRequest \*|curl \*/.test(r))).toBe(false);
     expect(DENIED_TOOLS).toContain("PowerShell(Remove-Item -Recurse *)");
   });
+  test("the file tools have path rules, so PowerShell's write cmdlets are not refused", () => {
+    expect(ALLOWED_TOOLS).toEqual(expect.arrayContaining(["Edit(**)", "Write(**)", "PowerShell(Add-Content *)", "PowerShell(Set-Content *)"]));
+  });
   test("a refused command is named in the result", () => {
     const out = JSON.stringify({ result: "I could not finish.", is_error: false, subtype: "success", permission_denials: [{ tool_name: "PowerShell", tool_input: { command: "Stop-Process -Name node" } }] });
     const r = classifyClaudeOutput(out, "", 0);

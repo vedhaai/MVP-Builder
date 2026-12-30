@@ -120,7 +120,7 @@ export const State = z.object({
   wavesReviewed: z.array(z.number().int()).default([]),
   finalReviewPassed: z.boolean().default(false),
   completed: z.boolean().default(false),
-  approvals: z.record(z.string(), z.object({ hash: z.string(), at: z.string() })).default({}),
+  approvals: z.record(z.string(), z.object({ hash: z.string(), at: z.string(), files: z.record(z.string(), z.string()).optional() })).default({}),
   /** A review failed MAX rounds: the build is paused on this checkpoint until the user decides. */
   escalation: z.object({ checkpoint: z.string() }).optional(),
   /** The story the tester works on to write the final end-to-end tests. */

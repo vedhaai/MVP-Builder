@@ -3,6 +3,9 @@
 User-visible changes to `@vedhaai/mvp-builder`. Decisions and their reasons are in [docs/DECISIONS.md](docs/DECISIONS.md).
 
 ## Unreleased
+- Fix: an unattended build no longer stops when a coder edits one approved design file. The coder role now says not to, and the "approved files changed" message names only the files that changed, not all of them.
+- Fix: the Claude agent's PowerShell write commands (`Add-Content`, `Set-Content`, `Out-File`, `New-Item`) were refused on Windows even though they were allowed. They run now; deleting stays off.
+- Fix: the handover report's "Run it on your machine" section now shows the real setup commands for any package manager (it repeated `cd` for npm projects).
 
 ## 1.2.1
 - Security: stronger protection of the GitHub token during the CLI's git calls. Upgrade to this version. The CLI now refuses to use your sign-in in a repository whose `.git/config` has settings outside the ordinary ones, and names them.

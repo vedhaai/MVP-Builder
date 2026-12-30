@@ -3,6 +3,8 @@ import { STEPS, type State, type Story, type StepName } from "./schemas.js";
 import { loadState, removeStrayTemp, saveState } from "./state.js";
 import { ActionLog } from "./actions.js";
 import { STEP_DEFS, approvalFiles, baseDir } from "./steps.js";
+
+const relTo = (path: string, base: string): string => (path.startsWith(`${base}/`) ? path.slice(base.length + 1) : path);
 import { MAX_REVIEW_ROUNDS } from "./review.js";
 import type { PlannedStory } from "./schemas.js";
 import { addStories, importPlan } from "./replan.js";
@@ -298,6 +300,7 @@ export class Engine {
     next.approvals[state.step] = {
       hash: this.ports.hashFiles?.(required.filter((f) => this.ports.fileExists(f)), baseDir(state)) ?? "",
       at: new Date().toISOString(),
+      files: this.fileHashes(required.filter((f) => this.ports.fileExists(f)), baseDir(state)),
     };
     const nxt = STEPS[STEPS.indexOf(state.step) + 1]!;
     next.step = nxt;
@@ -323,7 +326,7 @@ export class Engine {
     for (const [step, rec] of Object.entries(state.approvals)) {
       const files = this.approvalList(step as StepName, state).filter((f) => this.ports.fileExists(f));
       if (files.length && this.ports.hashFiles(files, baseDir(state)) !== rec.hash) {
-        out.push({ step: step as StepName, files, changed: files });
+        out.push({ step: step as StepName, files, changed: this.changedFiles(files, rec, baseDir(state)) });
       }
     }
     return out;
@@ -334,8 +337,22 @@ export class Engine {
     const state = structuredClone(this.state);
     if (!state.approvals[step]) throw new Error(`${step} was never approved`);
     const files = this.approvalList(step, state).filter((f) => this.ports.fileExists(f));
-    state.approvals[step] = { hash: this.ports.hashFiles?.(files, baseDir(state)) ?? "", at: new Date().toISOString() };
+    state.approvals[step] = { hash: this.ports.hashFiles?.(files, baseDir(state)) ?? "", at: new Date().toISOString(), files: this.fileHashes(files, baseDir(state)) };
     this.save(state);
+  }
+
+  /** One hash per file (keyed relative to the base folder), so a later change can name the file that changed. */
+  private fileHashes(files: string[], base: string): Record<string, string> | undefined {
+    if (!this.ports.hashFiles) return undefined;
+    return Object.fromEntries(files.map((f) => [relTo(f, base), this.ports.hashFiles!([f], base)]));
+  }
+
+  /** The approved files whose content differs from what was approved (all of them for an approval recorded without per-file hashes). */
+  private changedFiles(files: string[], rec: { files?: Record<string, string> | undefined }, base: string): string[] {
+    const was = rec.files;
+    if (!was || !this.ports.hashFiles) return files;
+    const changed = files.filter((f) => was[relTo(f, base)] !== this.ports.hashFiles!([f], base));
+    return changed.length ? changed : files;
   }
 
   /** What the user is about to approve (file list for display). */
@@ -397,7 +414,7 @@ export class Engine {
       for (const [step, rec] of Object.entries(state.approvals)) {
         const files = this.approvalList(step as StepName, state).filter((f) => this.ports.fileExists(f));
         if (files.length && this.ports.hashFiles(files, baseDir(state)) !== rec.hash) {
-          issues.push(`${step}: approved files changed after approval (${files.join(", ")}). The user accepts the new version with: mvpb approve`);
+          issues.push(`${step}: approved files changed after approval (${this.changedFiles(files, rec, baseDir(state)).join(", ")}). The user accepts the new version with: mvpb approve`);
         }
       }
     }

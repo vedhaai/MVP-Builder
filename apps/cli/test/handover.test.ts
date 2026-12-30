@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { startCommands } from "../src/handover.js";
 import { REPO, nextJson, ref, reachHandover, state } from "./flows.js";
 import { createWorld, type World } from "./world.js";
 
@@ -211,5 +212,12 @@ describe("a full dogfood run, end to end", () => {
     expect(items.filter((i) => i.kind === "story").every((i) => i.closed && i.state === "done")).toBe(true);
     // nothing token-shaped ever reached output
     expect(w.all()).not.toContain("gho_");
+  });
+});
+
+describe("the start commands in the handover report", () => {
+  const guide = ["# Run it", "## Start it", "", "### app", "", "```", "cd app", "npm ci && npx playwright install --with-deps chromium", "```", "", "## Check it", "", "```", "cd app", "npm test", "```"].join("\n");
+  test("come from the Start it section, whatever the package manager", () => {
+    expect(startCommands(guide)).toEqual(["cd app", "npm ci && npx playwright install --with-deps chromium"]);
   });
 });

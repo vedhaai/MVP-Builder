@@ -43,7 +43,16 @@ const POWERSHELL_BASICS = [
   "curl.exe http://localhost*", "curl.exe http://127.0.0.1*",
 ].map((c) => (c.includes("*") ? `PowerShell(${c})` : `PowerShell(${c} *)`));
 
-export const ALLOWED_TOOLS = [...SHELL_BASICS, ...POWERSHELL_BASICS, ...withPowerShell([
+/**
+ * Path rules for the file tools. Without them Claude Code's PowerShell tool refuses the cmdlets that write a
+ * file (Add-Content, Set-Content, Out-File, New-Item) even though they are in the list above, because it checks
+ * a write against the Edit/Write path rules. (Checked against a real headless run: with these two rules the
+ * four cmdlets run, and Remove-Item is still refused.) The bare "Edit" and "Write" below already allowed every
+ * path, so this opens nothing new.
+ */
+const FILE_WRITE_PATHS = ["Edit(**)", "Write(**)"];
+
+export const ALLOWED_TOOLS = [...SHELL_BASICS, ...POWERSHELL_BASICS, ...FILE_WRITE_PATHS, ...withPowerShell([
   "Read", "Edit", "Write", "Glob", "Grep", "Task", "Agent",
   "Bash(mvpb *)", "Bash(git *)", "Bash(pnpm *)", "Bash(npm *)", "Bash(npx *)", "Bash(node *)",
   "Bash(ls *)", "Bash(mkdir *)", "Bash(cat *)",

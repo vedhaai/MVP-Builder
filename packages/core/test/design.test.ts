@@ -270,7 +270,12 @@ describe("plan-review rounds", () => {
     expect(hashed[0]).toEqual(expect.arrayContaining([`${BASE}/openapi.yaml`, `${BASE}/reviews/review-plan.json`, `${BASE}/specs/tasks.md`]));
     expect((await e.verify()).ok).toBe(true);
     store.set(`${BASE}/specs/tasks.md`, "changed");
-    expect((await e.verify()).issues.join()).toContain("approved files changed after approval");
+    const issue = (await e.verify()).issues.join();
+    expect(issue).toContain("approved files changed after approval");
+    // only the file that changed is named, not all of the approved files
+    expect(issue).toContain(`${BASE}/specs/tasks.md`);
+    expect(issue).not.toContain(`${BASE}/openapi.yaml`);
+    expect(e.staleApprovals()[0]?.changed).toEqual([`${BASE}/specs/tasks.md`]);
   });
 
   test("publish-design is done by the CLI, not by the agent", async () => {
